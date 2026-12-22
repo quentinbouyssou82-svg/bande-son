@@ -17,12 +17,9 @@ h1{font-size:32px;font-weight:800;letter-spacing:-.03em;margin:0}
 .sub{color:#b3b3b3;font-size:14px;margin:4px 0 0}
 .big{width:56px;height:56px;border-radius:50%;background:#1ed760;color:#000;display:grid;place-items:center;flex:none}
 .big:active{transform:scale(.95)}
-form{display:flex;gap:8px;margin-bottom:12px}
-input[type=text]{flex:1;min-width:0;height:48px;border:0;border-radius:6px;background:#2a2a2a;color:#fff;font:inherit;padding:0 14px}
-input[type=text]::placeholder{color:#b3b3b3}
 input:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:2px}
-form button{height:48px;border-radius:24px;background:#fff;color:#000;font-weight:700;padding:0 20px}
-form button:disabled{opacity:.5}
+#go{display:block;width:100%;height:52px;margin-bottom:12px;border-radius:26px;background:#fff;color:#000;font-weight:700}
+#go:disabled{opacity:.5}
 #msg{font-size:14px;color:#b3b3b3;margin:0 0 12px;min-height:19px;overflow-wrap:anywhere}#msg.err{color:#ff8a8a}
 ul{list-style:none;margin:0;padding:0}
 li{display:flex;align-items:center}
@@ -63,7 +60,7 @@ dialog{margin:auto 0 0;width:100%;max-width:none;max-height:75dvh;overflow:auto;
 <nav id="chips" aria-label="Playlists"></nav>
 <div class="head"><div class="hx"><h1 id="name"></h1><p class="sub"><span id="count"></span><button id="lm" hidden>Modifier</button></p></div>
 <button class="sh" id="sh1" aria-label="Lecture aléatoire"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M16 3l5 4-5 4V8h-1.500c-1.300 0-2.500.6-3.300 1.700l-3.900 5.400A6 6 0 0 1 2.500 17.500H2v-2h.5c1.300 0 2.500-.6 3.200-1.600l3.900-5.400A6 6 0 0 1 14.500 6H16zM2 6h.5a6 6 0 0 1 4.400 1.900L5.600 9.600A4 4 0 0 0 2.500 8H2zm8.100 9.300 1.200-1.700c.8 1.200 1.900 1.900 3.200 1.900H16v-3l5 4-5 4v-3h-1.500a6 6 0 0 1-4.400-2.200z"/></svg></button><button class="big" id="main" aria-label="Lecture"></button></div>
-<form id="f"><input type="text" id="url" placeholder="Lien TikTok" aria-label="Lien TikTok" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="go">Coller</button></form>
+<button id="go"></button>
 <p id="msg" role="status"></p>
 <ul id="list"></ul>
 <div class="empty" id="empty" hidden>Dans TikTok : Partager, puis Copier le lien.<br>Reviens ici et touche Coller.</div>
@@ -73,5 +70,5 @@ dialog{margin:auto 0 0;width:100%;max-width:none;max-height:75dvh;overflow:auto;
 <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position"><div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
 <div class="ctl"><button class="sh" aria-label="Lecture aléatoire"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M16 3l5 4-5 4V8h-1.500c-1.300 0-2.500.6-3.300 1.700l-3.900 5.400A6 6 0 0 1 2.500 17.500H2v-2h.5c1.300 0 2.500-.6 3.200-1.600l3.900-5.400A6 6 0 0 1 14.500 6H16zM2 6h.5a6 6 0 0 1 4.400 1.900L5.600 9.600A4 4 0 0 0 2.500 8H2zm8.100 9.300 1.200-1.700c.8 1.200 1.900 1.900 3.200 1.900H16v-3l5 4-5 4v-3h-1.500a6 6 0 0 1-4.400-2.200z"/></svg></button><button class="s" id="prev" aria-label="Précédent"><svg width="32" height="32" viewBox="0 0 24 24"><path d="M5 4h2.500v7L19 4v16L7.500 13v7H5z"/></svg></button><button class="pp" aria-label="Lecture"></button><button class="s" id="next" aria-label="Suivant"><svg width="32" height="32" viewBox="0 0 24 24"><path d="M19 4h-2.500v7L5 4v16l11.500-7v7H19z"/></svg></button><span class="sp"></span></div></div>
 <dialog id="sheet" aria-labelledby="shT"><p id="shT"></p><div id="shL"></div></dialog>
-<audio id="a" preload="auto"></audio>
+<audio id="a" preload="auto"></audio><audio id="b" preload="auto"></audio>
 <script type="module" src="/app.js"></script></body></html>
