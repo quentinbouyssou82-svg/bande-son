@@ -48,11 +48,21 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:32px
 input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,#fff var(--p,0%),#ffffff4d var(--p,0%))}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#fff;margin-top:-5px}
 .times{display:flex;justify-content:space-between;font-size:12px;color:#ffffffb3;font-variant-numeric:tabular-nums}
-.ctl{display:flex;justify-content:center;align-items:center;gap:32px;margin-top:12px}
+.ctl{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
 .ctl .s{width:56px;height:56px;display:grid;place-items:center}.ctl .pp{width:68px;height:68px;border-radius:50%;background:#fff;color:#000;display:grid;place-items:center}
+.hx{flex:1;min-width:0}h1{overflow-wrap:anywhere}
+.sub{display:flex;align-items:center;gap:12px;min-height:32px;margin:0}#lm{color:#fff;font-weight:600;min-height:44px;margin:-6px 0;padding:0 8px}
+.sh{width:48px;height:56px;display:grid;place-items:center;color:#b3b3b3;flex:none;position:relative}.sh.on{color:#1ed760}.sh.on:after{content:"";position:absolute;bottom:8px;width:4px;height:4px;border-radius:50%;background:#1ed760}.sp{width:48px}
+#chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 24px;padding:0 16px}#chips::-webkit-scrollbar{display:none}
+#chips button{flex:none;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;height:40px;border-radius:20px;padding:0 16px;font-size:14px;background:#ffffff1f}#chips .on{background:#1ed760;color:#000}
+dialog{margin:auto 0 0;width:100%;max-width:none;max-height:75dvh;overflow:auto;border:0;border-radius:12px 12px 0 0;background:#282828;color:#fff;padding:20px 20px calc(env(safe-area-inset-bottom) + 16px)}dialog::backdrop{background:#000a}
+#shT{margin:0 0 8px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shL button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;text-align:left}
+.ck:after{content:"";box-sizing:border-box;width:24px;height:24px;border-radius:50%;border:2px solid #b3b3b3;flex:none;margin-left:12px;font:700 15px/24px system-ui;text-align:center;color:#000}.ck.on:after{content:"✓";border:0;background:#1ed760}
 </style></head><body>
-<div class="head"><div><h1>Ma playlist</h1><p class="sub" id="count"></p></div>
-<button class="big" id="main" aria-label="Lecture"></button></div>
+<nav id="chips" aria-label="Playlists"></nav>
+<div class="head"><div class="hx"><h1 id="name"></h1><p class="sub"><span id="count"></span><button id="lm" hidden>Modifier</button></p></div>
+<button class="sh" id="sh1" aria-label="Lecture aléatoire"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M16 3l5 4-5 4V8h-1.500c-1.300 0-2.500.6-3.300 1.700l-3.900 5.400A6 6 0 0 1 2.500 17.500H2v-2h.5c1.300 0 2.500-.6 3.200-1.600l3.900-5.400A6 6 0 0 1 14.500 6H16zM2 6h.5a6 6 0 0 1 4.400 1.900L5.600 9.600A4 4 0 0 0 2.500 8H2zm8.100 9.300 1.200-1.700c.8 1.200 1.900 1.900 3.200 1.900H16v-3l5 4-5 4v-3h-1.500a6 6 0 0 1-4.400-2.200z"/></svg></button><button class="big" id="main" aria-label="Lecture"></button></div>
 <form id="f"><input type="text" id="url" placeholder="Lien TikTok" aria-label="Lien TikTok" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="go">Coller</button></form>
 <p id="msg" role="status"></p>
 <ul id="list"></ul>
@@ -61,6 +71,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 <div class="full" id="full"><button class="close" id="close" aria-label="Fermer"><svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 16 4 8l1.5-1.5L12 13l6.500-6.500L20 8z"/></svg></button>
 <div class="art"><img alt="" class="c"></div><div class="x"><b class="ti"></b><span class="au"></span></div>
 <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position"><div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
-<div class="ctl"><button class="s" id="prev" aria-label="Précédent"><svg width="32" height="32" viewBox="0 0 24 24"><path d="M5 4h2.500v7L19 4v16L7.500 13v7H5z"/></svg></button><button class="pp" aria-label="Lecture"></button><button class="s" id="next" aria-label="Suivant"><svg width="32" height="32" viewBox="0 0 24 24"><path d="M19 4h-2.500v7L5 4v16l11.500-7v7H19z"/></svg></button></div></div>
+<div class="ctl"><button class="sh" aria-label="Lecture aléatoire"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M16 3l5 4-5 4V8h-1.500c-1.300 0-2.500.6-3.300 1.700l-3.900 5.400A6 6 0 0 1 2.500 17.500H2v-2h.5c1.300 0 2.500-.6 3.200-1.600l3.900-5.400A6 6 0 0 1 14.500 6H16zM2 6h.5a6 6 0 0 1 4.400 1.900L5.600 9.600A4 4 0 0 0 2.500 8H2zm8.100 9.300 1.200-1.700c.8 1.200 1.900 1.900 3.200 1.900H16v-3l5 4-5 4v-3h-1.500a6 6 0 0 1-4.400-2.200z"/></svg></button><button class="s" id="prev" aria-label="Précédent"><svg width="32" height="32" viewBox="0 0 24 24"><path d="M5 4h2.500v7L19 4v16L7.500 13v7H5z"/></svg></button><button class="pp" aria-label="Lecture"></button><button class="s" id="next" aria-label="Suivant"><svg width="32" height="32" viewBox="0 0 24 24"><path d="M19 4h-2.500v7L5 4v16l11.500-7v7H19z"/></svg></button><span class="sp"></span></div></div>
+<dialog id="sheet" aria-labelledby="shT"><p id="shT"></p><div id="shL"></div></dialog>
 <audio id="a" preload="auto"></audio>
 <script type="module" src="/app.js"></script></body></html>
