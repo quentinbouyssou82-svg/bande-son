@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bande-son</title>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Bande-son">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#121212">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html{background:#121212;color-scheme:dark}
+body{margin:0;min-height:100dvh;color:#fff;font:400 16px/1.35 -apple-system,system-ui,sans-serif;background:linear-gradient(#1c5a3a,#121212 340px) no-repeat;padding:calc(env(safe-area-inset-top) + 28px) 16px calc(env(safe-area-inset-bottom) + 100px)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;touch-action:manipulation}
+svg{display:block;fill:currentColor}
+h1{font-size:32px;font-weight:800;letter-spacing:-.03em;margin:0}
+.head{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
+.sub{color:#b3b3b3;font-size:14px;margin:4px 0 0}
+.big{width:56px;height:56px;border-radius:50%;background:#1ed760;color:#000;display:grid;place-items:center;flex:none}
+.big:active{transform:scale(.95)}
+form{display:flex;gap:8px;margin-bottom:12px}
+input[type=text]{flex:1;min-width:0;height:48px;border:0;border-radius:6px;background:#2a2a2a;color:#fff;font:inherit;padding:0 14px}
+input[type=text]::placeholder{color:#b3b3b3}
+input:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+form button{height:48px;border-radius:24px;background:#fff;color:#000;font-weight:700;padding:0 20px}
+form button:disabled{opacity:.5}
+#msg{font-size:14px;color:#b3b3b3;margin:0 0 12px;min-height:19px;overflow-wrap:anywhere}#msg.err{color:#ff8a8a}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center}
+.t{flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;padding:8px 0}
+.t img,.mini img{width:48px;height:48px;border-radius:4px;object-fit:cover;background:#282828;flex:none}
+.x{min-width:0;flex:1}.x b,.x span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x b{font-weight:500}.x span{color:#b3b3b3;font-size:14px}
+li.on b{color:#1ed760}
+.del{width:44px;height:48px;display:grid;place-items:center;color:#b3b3b3;flex:none}
+.empty{text-align:center;color:#b3b3b3;padding:56px 24px}
+.mini{position:fixed;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 8px);background:#24523a;border-radius:8px;padding:8px;display:flex;align-items:center;gap:4px}
+.mini .open{flex:1;min-width:0;display:flex;align-items:center;gap:10px;text-align:left}.mini img{width:44px;height:44px}
+.mini .pp{width:48px;height:48px;display:grid;place-items:center}
+.mini i{position:absolute;left:8px;right:8px;bottom:0;height:2px;background:#ffffff40}.mini i:after{content:"";display:block;height:2px;background:#fff;width:var(--p,0%)}
+.full{position:fixed;inset:0;background:linear-gradient(#24704a,#121212 75%);padding:calc(env(safe-area-inset-top) + 12px) 24px calc(env(safe-area-inset-bottom) + 32px);display:flex;flex-direction:column;transform:translateY(100%);visibility:hidden;transition:transform .28s ease,visibility .28s}
+.full.up{transform:none;visibility:visible}
+@media(prefers-reduced-motion:reduce){.full{transition:none}}
+.full .close{width:48px;height:48px;margin-left:-12px;display:grid;place-items:center}
+.art{flex:1;min-height:0;display:grid;place-items:center;padding:16px 0}
+.art img{width:min(100%,46dvh);aspect-ratio:1;object-fit:cover;border-radius:8px;background:#282828;box-shadow:0 16px 48px #0008}
+.full .x{flex:none}.full .x b{font-size:22px;font-weight:700}.full .x span{font-size:16px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:32px;background:none;margin:12px 0 0}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,#fff var(--p,0%),#ffffff4d var(--p,0%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#fff;margin-top:-5px}
+.times{display:flex;justify-content:space-between;font-size:12px;color:#ffffffb3;font-variant-numeric:tabular-nums}
+.ctl{display:flex;justify-content:center;align-items:center;gap:32px;margin-top:12px}
+.ctl .s{width:56px;height:56px;display:grid;place-items:center}.ctl .pp{width:68px;height:68px;border-radius:50%;background:#fff;color:#000;display:grid;place-items:center}
+</style></head><body>
+<div class="head"><div><h1>Ma playlist</h1><p class="sub" id="count"></p></div>
+<button class="big" id="main" aria-label="Lecture"></button></div>
+<form id="f"><input type="text" id="url" placeholder="Lien TikTok" aria-label="Lien TikTok" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="go">Coller</button></form>
+<p id="msg" role="status"></p>
+<ul id="list"></ul>
+<div class="empty" id="empty" hidden>Dans TikTok : Partager, puis Copier le lien.<br>Reviens ici et touche Coller.</div>
+<div class="mini" id="mini" hidden><button class="open" id="open" aria-label="Ouvrir le lecteur"><img alt="" class="c"><span class="x"><b class="ti"></b><span class="au"></span></span></button><button class="pp" aria-label="Lecture"></button><i id="bar"></i></div>
+<div class="full" id="full"><button class="close" id="close" aria-label="Fermer"><svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 16 4 8l1.5-1.5L12 13l6.500-6.500L20 8z"/></svg></button>
+<div class="art"><img alt="" class="c"></div><div class="x"><b class="ti"></b><span class="au"></span></div>
+<input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position"><div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
+<div class="ctl"><button class="s" id="prev" aria-label="Précédent"><svg width="32" height="32" viewBox="0 0 24 24"><path d="M5 4h2.500v7L19 4v16L7.500 13v7H5z"/></svg></button><button class="pp" aria-label="Lecture"></button><button class="s" id="next" aria-label="Suivant"><svg width="32" height="32" viewBox="0 0 24 24"><path d="M19 4h-2.500v7L5 4v16l11.500-7v7H19z"/></svg></button></div></div>
+<audio id="a" preload="auto"></audio>
+<script type="module" src="/app.js"></script></body></html>
