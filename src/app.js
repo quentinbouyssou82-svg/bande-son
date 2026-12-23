@@ -1,4 +1,5 @@
 import { Input, Output, Conversion, ALL_FORMATS, BlobSource, BufferTarget, Mp4OutputFormat } from "mediabunny";
+import { level, envAt } from "./level.js";
 const $ = (id) => document.getElementById(id), all = (s) => document.querySelectorAll(s);
 const els = [$("a"), $("b")], ICON = "/icon-512.png";
 const svg = (d, n) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
@@ -119,8 +120,8 @@ function ahead() {
 const enter = (id) => { if (lap && lap[0] === id && queue.indexOf(cur) === queue.length - 1) { queue = lap; lap = null; } cur = id; };
 
 /* --- fondu enchaîné ---
-   iOS ignore audio.volume et peut couper Web Audio écran verrouillé : les fondus sont donc
-   inscrits dans une copie WAV temporaire du son, et deux <audio> se chevauchent. */
+   iOS ignore audio.volume et peut couper Web Audio écran verrouillé : les fondus et
+   l'égalisation du volume (level.js) sont donc inscrits dans une copie WAV temporaire du son, et deux <audio> se chevauchent. */
 const FADE = 2.5, MAX = 300, RATE = 44100;
 const cache = new Map(); // id -> { p: promesse, r: résultat }
 async function bake(t) {
@@ -130,12 +131,13 @@ async function bake(t) {
     if ((await input.computeDuration()) > MAX) return raw; // trop de mémoire en PCM
     const buf = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await t.audio.arrayBuffer());
     const len = buf.length, ch = Math.min(2, buf.numberOfChannels), fade = Math.min(FADE, buf.duration / 4), n = Math.floor(fade * RATE);
+    const chs = Array.from({ length: ch }, (_, c) => buf.getChannelData(c)), { gain, env } = level(chs, RATE);
     const pcm = new Int16Array(len * ch);
     for (let c = 0; c < ch; c++) {
-      const d = buf.getChannelData(c);
+      const d = chs[c];
       for (let i = 0; i < len; i++) {
         const e = Math.min(i, len - 1 - i), g = e < n ? Math.sin((e / n) * Math.PI / 2) : 1;
-        pcm[i * ch + c] = Math.max(-1, Math.min(1, d[i])) * g * 32767;
+        pcm[i * ch + c] = Math.max(-1, Math.min(1, d[i] * gain * envAt(env, i))) * g * 32767;
       }
     }
     const h = new DataView(new ArrayBuffer(44)), txt = (o, x) => [...x].forEach((k, i) => h.setUint8(o + i, k.charCodeAt(0)));
