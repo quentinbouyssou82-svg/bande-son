@@ -118,7 +118,7 @@ function sync() {
 // iOS : déclare une vraie lecture audio (écran verrouillé, bouton silencieux).
 try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
 // Image du bloc de lecture d'iOS : le lecteur, dans sa couleur, avec la pochette du son.
-const VERSION = 10, arts = new Map();
+const VERSION = 11, arts = new Map();
 let artState = "aucun son lancé", metaKey = "";
 async function hosted(k, blob) { // adresse https servie par le service worker : le format le mieux accepté par iOS
   const url = `/art/${encodeURIComponent(k)}.jpg`, c = await caches.open("bande-son-art");
@@ -211,6 +211,7 @@ async function play(id) {
   halt(); other().ready = null; a.src = res.url; a.play().catch(() => {}); pending = false; icons();
 }
 function cross() {
+  if (over()) return; // session finie : le son en cours est le dernier
   const id = ahead(), here = cache.get(cur)?.r, c = prep(id), left = a.duration - a.currentTime;
   if (pending || crossing || a.paused || !c?.r || !here?.fade || !c.r.fade || !(left < 8)) return;
   const b = other();
@@ -242,8 +243,8 @@ const next = () => step(1), prev = () => (a.currentTime > 3 ? (a.currentTime = 0
 function state() { icons(); if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing() ? "playing" : "paused"; if (playing()) awake(); else idle(); }
 els.forEach((e) => {
   const on = (k, f) => e.addEventListener(k, () => { if (e === a && !pending) f(); });
-  on("ended", () => play(ahead()));
-  on("playing", () => { meta(); position(); trim(); prep(ahead()); art(ahead()); });
+  on("ended", () => (over() ? finish() : play(ahead())));
+  on("playing", () => { if (onDisc === null) now(); meta(); position(); trim(); prep(ahead()); art(ahead()); });
   on("seeked", position); on("play", state); on("pause", () => { if (!a.ended) state(); });
   on("timeupdate", () => { tick(); cross(); }); on("durationchange", tick);
 });
@@ -360,10 +361,44 @@ function refresh() { // les sons suivants sont repréparés avec ou sans craquem
 }
 $("jog").addEventListener("click", (e) => { if (fx && e.target.closest("button")) tap(); });
 
+/* --- session coupée : la musique s'arrête à la fin du son en cours, une fois le temps écoulé --- */
+let session = null; // { end, min }
+const over = () => !!session && Date.now() >= session.end;
+const remain = () => Math.max(0, Math.ceil((session.end - Date.now()) / 1000));
+function begin(min) {
+  localStorage.setItem("session", min); clearInterval(session?.clock);
+  session = { end: Date.now() + min * 60000, min, clock: setInterval(count, 1000) };
+  start(view); openPlayer(); count(); idle();
+}
+function count() {
+  $("left").hidden = !session; $("sess").textContent = session ? "Session en cours" : "Session coupée";
+  if (!session) return;
+  $("left").textContent = over() ? "Dernier son" : time(remain());
+  if (over() && (!playing() || a.duration - a.currentTime > 300)) finish(); // en pause, ou son très long
+}
+function stopSession() { clearInterval(session?.clock); session = null; count(); }
+function finish() {
+  const { min } = session; stopSession(); pause();
+  roll?.cancel(); $("mt").textContent = "Session terminée"; document.querySelector(".lcd .au").textContent = `${min} min coupé de tout`;
+  onDisc = null; idle(); // au prochain son, l'écran se remet à jour
+}
+function quit() {
+  if (!confirm(over() ? "Quitter la session ?" : `Il reste ${Math.ceil(remain() / 60)} min. Quitter la session ?`)) return false;
+  stopSession(); idle(); return true;
+}
+$("sess").onclick = () => {
+  if (session) return openPlayer();
+  let min = +localStorage.getItem("session") || 25;
+  sheet(`Session coupée · ${listOf(view)?.name || "Tous les sons"}`, () => [
+    ...[25, 45, 60].map((n) => [`${n} min`, () => { min = n; return true; }, n === min]),
+    ["Commencer", () => begin(min)],
+  ], "Pour bloquer les autres apps : lance l'Accès guidé (3 appuis sur le bouton latéral).");
+};
+
 /* --- veille : écran gardé allumé, image presque noire --- */
 const IDLE = 20000;
 let rest = localStorage.getItem("rest") !== "0", timer = 0, lock = null;
-const listening = () => rest && playing() && $("full").classList.contains("up") && document.visibilityState === "visible";
+const listening = () => (rest || session) && playing() && $("full").classList.contains("up") && document.visibilityState === "visible";
 async function awake() {
   if (!listening()) { lock?.release().catch(() => {}); lock = null; return; }
   if (lock && !lock.released || !navigator.wakeLock) return;
@@ -371,7 +406,7 @@ async function awake() {
 }
 function idle() { // appelé à chaque geste ou changement d'état
   clearTimeout(timer); $("full").classList.remove("zz"); awake();
-  timer = setTimeout(() => { if (!held && !$("sheet").open && listening()) $("full").classList.add("zz"); else if (listening()) idle(); }, IDLE);
+  timer = setTimeout(() => { if (!held && !$("sheet").open && listening()) $("full").classList.add("zz"); else if (listening()) idle(); }, session ? 8000 : IDLE);
 }
 for (const k of ["pointerdown", "pointerup", "keydown"]) addEventListener(k, () => { if (!$("full").classList.contains("zz")) idle(); }, true);
 $("wake").onclick = idle; // le premier toucher réveille, sans rien déclencher d'autre
@@ -392,7 +427,7 @@ function render() {
   const items = shown(), l = listOf(view);
   $("name").textContent = l ? l.name : "Tous les sons"; $("lm").hidden = !l;
   $("count").textContent = items.length + (items.length > 1 ? " titres" : " titre");
-  $("empty").hidden = items.length > 0; $("main").hidden = $("sh1").hidden = !items.length;
+  $("empty").hidden = items.length > 0; $("sess").hidden = !items.length && !session; $("main").hidden = $("sh1").hidden = !items.length;
   $("empty").innerHTML = l && tracks.length ? "Playlist vide.<br>Colle un lien, ou touche ••• à côté d'un son dans Tous les sons." : "Dans TikTok : Partager, puis Copier le lien.<br>Reviens ici et touche le bouton Coller.";
   const chip = (text, on, fn) => { const b = document.createElement("button"); b.textContent = text; if (on) { b.className = "on"; b.setAttribute("aria-current", "true"); } b.onclick = fn; return b; };
   $("chips").replaceChildren(chip("Tous les sons", !l, () => { view = null; render(); }),
@@ -410,13 +445,13 @@ function render() {
 $("main").onclick = toggleView; all(".sh").forEach((b) => (b.onclick = setShuffle)); $("lm").onclick = () => listMenu(listOf(view));
 $("sheet").onclick = (e) => { if (e.target === $("sheet")) $("sheet").close(); }; all(".pp").forEach((b) => (b.onclick = toggle));
 $("next").onclick = next; $("prev").onclick = prev;
-$("open").onclick = () => openPlayer(); $("close").onclick = () => { $("full").classList.remove("up"); idle(); };
+$("open").onclick = () => openPlayer(); $("close").onclick = () => { if (session && !quit()) return; $("full").classList.remove("up"); idle(); };
 
 tracks = (await req(db.transaction("t").objectStore("t").getAll())).sort((x, y) => x.added - y.added).map(hydrate);
 lists = (await req(db.transaction("p").objectStore("p").getAll())).sort((x, y) => x.added - y.added);
 render(); label();
 if ("serviceWorker" in navigator) {
   const had = navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !playing() && !busy) location.reload(); });
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !playing() && !busy && !session) location.reload(); });
   navigator.serviceWorker.register("/sw.js").then((g) => document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") g.update().catch(() => {}); }));
 }
