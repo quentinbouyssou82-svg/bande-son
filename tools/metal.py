@@ -13,7 +13,7 @@ def grid(n):
     y, x = np.mgrid[0:n, 0:n].astype("f4"); x = (x + .5) / n * 2 - 1; y = (y + .5) / n * 2 - 1
     return np.hypot(x, y), np.arctan2(y, x)
 def step(x, w): return np.clip(x / w + .5, 0, 1)
-STEEL, WARM = np.array([.93, .95, 1.]), np.array([1., .945, .85])
+STEEL, WARM = np.array([.93, .95, 1.]), np.array([1., 1., 1.])  # façade neutre, teintée en CSS
 L = np.radians(-118)  # lumière en haut à gauche
 
 def turned(n, r0, r1, dish, tint, bev, name, size):
@@ -43,9 +43,9 @@ def knurl(n, r0, r1, teeth, name, size):
     u = (r - r0) / (r1 - r0); v *= .35 + .75 * np.clip(np.sin(np.clip(u, 0, 1) * np.pi), 0, 1) ** .6
     a = step(r1 - r, .003) * step(r - r0, .003); rgb = v[..., None] * STEEL
     # repère : perle orange sertie dans la bague
-    y, x = np.mgrid[0:n, 0:n]; x = (x + .5) / n * 2 - 1; y = (y + .5) / n * 2 - 1; d = np.hypot(x, y + .795)
-    dot = step(.030 - d, .004); hole = step(.038 - d, .004)
-    lit = .75 + 9 * (-(x) - (y + .795)) * .7; col = np.clip(lit, .35, 1.25)[..., None] * np.array([1., .38, .09]) + (np.exp(-((x + .009) ** 2 + (y + .806) ** 2) / 5e-5))[..., None] * .8
+    y, x = np.mgrid[0:n, 0:n]; x = (x + .5) / n * 2 - 1; y = (y + .5) / n * 2 - 1; d = np.hypot(x, y + .872)
+    dot = step(.021 - d, .004); hole = step(.028 - d, .004)
+    lit = .75 + 13 * (-(x) - (y + .872)) * .7; col = np.clip(lit, .35, 1.25)[..., None] * np.array([1., .38, .09]) + (np.exp(-((x + .009) ** 2 + (y + .881) ** 2) / 5e-5))[..., None] * .8
     rgb = rgb * (1 - hole[..., None]) + hole[..., None] * (np.array([.07, .06, .05]) * (1 - dot[..., None]) + col * dot[..., None])
     save(rgb, np.maximum(a, hole), (size, size), name)
 
@@ -57,7 +57,7 @@ def plate(w, h, name):
     v = v * (1.05 - .20 * y) + .022 * s + .010 * s2 + .010 * row
     save(v[..., None] * WARM, None, (w, h), name, 74)
 
-turned(2080, .635, .925, -1, STEEL, .016, "ring", 1040)
+turned(2080, .470, .925, -1, STEEL, .016, "ring", 1040)
 knurl(2080, .915, 1., 132, "knurl", 1040)
 turned(720, 0, .985, .55, STEEL, .075, "knob", 300)
 plate(780, 1688, "plate")

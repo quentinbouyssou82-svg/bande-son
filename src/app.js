@@ -240,11 +240,13 @@ $("seek").onchange = () => { if (a.duration) a.currentTime = ($("seek").value / 
 
 let held = null;
 const angle = (e) => { const b = $("jog").getBoundingClientRect(); return Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2); };
-$("jog").onpointerdown = (e) => { if (held || !cur || !a.duration || pending) return; $("jog").setPointerCapture(e.pointerId); held = { id: e.pointerId, a: angle(e), s: a.currentTime, el: a, moved: false }; };
+$("jog").onpointerdown = (e) => { if (held || !cur || !a.duration || pending) return; held = { id: e.pointerId, a: angle(e), s: a.currentTime, el: a, moved: false, turn: 0 }; };
 $("jog").onpointermove = (e) => {
   const g = held; if (!g || g.id !== e.pointerId) return;
   if (g.el !== a || pending) { held = null; seeking = false; return; } // le son a changé pendant le geste
   let d = angle(e) - g.a; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI;
+  if (!g.moved && Math.abs((g.turn += d)) < 0.12) { g.a = angle(e); return; } // simple appui : laisse agir le bouton
+  if (!g.moved) $("jog").setPointerCapture(e.pointerId); // le geste devient une rotation, plus un clic
   g.a = angle(e); g.s = Math.max(0, Math.min(a.duration - 0.3, g.s + (d / (2 * Math.PI)) * perTurn(a.duration)));
   g.moved = seeking = true; $("seek").value = (g.s / a.duration) * 1000; tick();
 };
@@ -270,7 +272,7 @@ function swap(t) { // l'ancien disque sort d'un côté, le nouveau entre de l'au
   onDisc = t.id;
   if (old) {
     old.removeAttribute("id"); old.classList.add("ghost"); $("win").append(old);
-    const o = { duration: 620, easing: "cubic-bezier(.4,.1,.2,1)" }, off = (n) => `translateX(${n * 104}%) rotate(${n * 60}deg)`;
+    const o = { duration: 620, easing: "cubic-bezier(.4,.1,.2,1)" }, off = (n) => `translateX(${n * 165}%) rotate(${n * 14}deg)`;
     const [x, y] = [d, old].map((e) => e.querySelector(".spin").getAnimations()[0]); if (x && y) { y.currentTime = x.currentTime; x.currentTime = 0; }
     old.animate([{ transform: "none" }, { transform: off(-dir) }], { ...o, fill: "forwards" }).finished.then(() => old.remove(), () => old.remove());
     d.animate([{ transform: off(dir) }, { transform: "none" }], o);
@@ -304,8 +306,9 @@ async function del(t) {
 function sheet(title, build) {
   const draw = () => {
     $("shT").textContent = title;
-    $("shL").replaceChildren(...build().map(([text, fn, on]) => {
-      const b = document.createElement("button"); b.textContent = text;
+    $("shL").replaceChildren(...build().map(([text, fn, on, swatch]) => {
+      const b = document.createElement("button"), l = document.createElement("span"); l.textContent = text; b.append(l);
+      if (swatch) { const i = document.createElement("i"); i.className = "sw"; i.style.background = swatch; b.prepend(i); }
       if (on !== undefined) { b.className = on ? "ck on" : "ck"; b.setAttribute("aria-pressed", on); }
       b.onclick = async () => { if ((await fn()) === true) draw(); else $("sheet").close(); };
       return b;
@@ -313,6 +316,11 @@ function sheet(title, build) {
   };
   draw(); $("sheet").showModal();
 }
+const COLORS = { Noir: "#3b3c41", Gris: "#e4e7ec", Bleu: "#5f8cc4", Rouge: "#c04a42", Champagne: "#f0e2c8" };
+let color = COLORS[localStorage.getItem("color")] ? localStorage.getItem("color") : "Noir";
+const paint = () => $("full").style.setProperty("--body", COLORS[color]);
+$("color").onclick = () => sheet("Couleur du lecteur", () => Object.entries(COLORS).map(([n, c]) => [n, () => { color = n; localStorage.setItem("color", n); paint(); }, n === color, c]));
+paint();
 const trackMenu = (t) => sheet(t.title, () => [
   ...lists.map((l) => [l.name, async () => { await toggleIn(l, t.id); return true; }, l.ids.includes(t.id)]),
   ["Nouvelle playlist", async () => { await newList([t.id]); render(); return true; }],
