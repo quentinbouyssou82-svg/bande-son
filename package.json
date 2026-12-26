@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bundle": "node tools/spotify.mjs && esbuild src/app.js src/spotify.js --bundle --format=esm --minify --target=safari16 --outdir=public"
+    "bundle": "esbuild src/app.js src/spotify.js --bundle --format=esm --minify --target=safari16 --outdir=public"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

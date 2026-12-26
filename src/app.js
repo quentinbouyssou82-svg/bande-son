@@ -1,15 +1,17 @@
 import { Input, Output, Conversion, ALL_FORMATS, BlobSource, BufferTarget, Mp4OutputFormat } from "mediabunny";
 import { level, envAt } from "./level.js";
 import { tap, tick as notch, crackle } from "./sfx.js";
+import { createMenu } from "./menu.js";
 import { portrait } from "./portrait.js";
-import { COLORS } from "./skin.js";
+import { COLORS as ALL, MODELS, look } from "./skin.js";
+const { Noyer: _, ...COLORS } = ALL; // le bois est maintenant un modèle
 import { MODES, noise, scene } from "./ambience.js";
 const $ = (id) => document.getElementById(id), all = (s) => document.querySelectorAll(s);
 const els = [$("a"), $("b")], ICON = "/icon-512.png";
 const svg = (d, n) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
 const PLAY = "M7 4v16l13-8z", PAUSE = "M6 4h4v16H6zM14 4h4v16h-4z";
 let a = els[0]; // élément audio actif ; l'autre sert au fondu enchaîné
-let tracks = [], lists = [], view = null, queue = [], from = null, cur = null, busy = false, seeking = false;
+let tracks = [], lists = [], queue = [], from = null, cur = null, busy = false, seeking = false;
 
 /* --- stockage local --- */
 const req = (r) => new Promise((ok, ko) => { r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
@@ -29,24 +31,23 @@ function draw(id) {
 }
 const hydrate = (t) => ({ id: t.id, title: t.title, author: t.author, added: t.added, audio: t.audio, src: URL.createObjectURL(t.audio), ...(t.cover ? { img: URL.createObjectURL(t.cover) } : { img: draw(t.id), art: ICON }) });
 
-/* --- playlists --- (view / from : id de playlist, ou null pour « Tous les sons ») */
+/* --- playlists --- (from : id de playlist, ou null pour « Tous les sons ») */
 const listOf = (id) => lists.find((l) => l.id === id);
 const byId = (id) => tracks.find((t) => t.id === id);
-const shown = (id = view) => (listOf(id) ? listOf(id).ids.map(byId).filter(Boolean) : tracks);
+const shown = (id) => (listOf(id) ? listOf(id).ids.map(byId).filter(Boolean) : tracks);
 const saveList = (l) => write((_, p) => p.put({ ...l, ids: [...l.ids] }));
-const askName = (v = "") => prompt("Nom de la playlist", v)?.trim().slice(0, 60);
-async function newList(ids = []) {
-  const name = askName(); if (!name) return null;
-  const l = { id: crypto.randomUUID(), name, ids, added: Date.now() };
+async function newList(name, ids = []) {
+  const l = { id: crypto.randomUUID(), name: name.trim().slice(0, 40), ids, added: Date.now() };
   await saveList(l); lists.push(l); return l;
 }
 async function toggleIn(l, id) {
   l.ids = l.ids.includes(id) ? l.ids.filter((x) => x !== id) : [...l.ids, id];
-  await saveList(l); sync(); render();
+  await saveList(l); sync(); redraw();
 }
 
 /* --- ajout --- */
-const say = (t, err) => { $("msg").textContent = t; $("msg").className = err ? "err" : ""; };
+let msg = "", msgTimer = 0; // message sur l'écran ambré, à la place de l'artiste
+function say(t) { msg = t; clearTimeout(msgTimer); if (t && !busy) msgTimer = setTimeout(() => { msg = ""; lcd(); }, 4500); lcd(); }
 async function call(p) {
   const r = await fetch("/api/tik?" + new URLSearchParams(p));
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "erreur " + r.status);
@@ -70,14 +71,13 @@ async function grab(url, via) {
   const cover = i.cover ? await call({ media: i.cover, c: "" }).then((r) => r.blob()).catch(() => null) : null;
   return { id: i.id, title: i.title || "Sans titre", author: i.author, audio, cover, added: Date.now() };
 }
-async function add(text) {
+async function add(text, into) {
   const urls = [...new Set(text.match(/https?:\/\/[^\s]*tiktok\.com\/[^\s]+/g) || [])];
-  if (!urls.length) return say("Aucun lien TikTok copié. Dans TikTok : Partager, puis Copier le lien.", true);
-  busy = true; label();
-  const into = listOf(view);
-  let ok = 0, dup = 0; const bad = [];
+  if (!urls.length) return tell("Aucun lien", "Aucun lien TikTok copié. Dans TikTok : Partager, puis Copier le lien. Reviens ici et recommence.");
+  busy = true; redraw();
+  let ok = 0, dup = 0, why = ""; const bad = [];
   for (const [n, url] of urls.entries()) {
-    say(urls.length > 1 ? `Téléchargement ${n + 1}/${urls.length}…` : "Téléchargement…");
+    say(urls.length > 1 ? `Ajout ${n + 1}/${urls.length}…` : "Ajout en cours…");
     try {
       let t;
       try { t = await grab(url, "direct"); } catch { t = await grab(url, "tikwm"); }
@@ -85,20 +85,17 @@ async function add(text) {
       else { await write((s) => s.put(t)); tracks.push(hydrate(t)); ok++; }
       const id = t.dup || t.id;
       if (into && lists.includes(into) && !into.ids.includes(id)) { if (t.dup) { dup--; ok++; } await toggleIn(into, id); }
-      sync(); render();
-    } catch (e) { bad.push(url); say(e.message, true); }
+      sync(); redraw();
+    } catch (e) { bad.push(url); why = e.message; }
   }
-  busy = false; label();
-  if (bad.length) { if (urls.length > 1) { say(`${ok} ajouté(s), ${bad.length} en échec.`, true); } }
-  else say(ok ? "Ajouté, disponible hors ligne." : dup ? "Déjà dans la playlist." : "");
+  busy = false; redraw(); say(ok ? (ok > 1 ? `${ok} sons ajoutés` : "Son ajouté") : dup ? "Déjà ajouté" : "");
+  if (bad.length) tell("Ajout impossible", `${bad.length > 1 ? bad.length + " liens en échec. " : ""}${why}`);
 }
-const label = () => { $("go").disabled = busy; $("go").textContent = busy ? "Ajout en cours…" : "Coller un lien TikTok"; };
-$("go").onclick = async () => {
+async function paste(into) {
   if (busy) return;
-  let v;
-  try { v = await navigator.clipboard.readText(); } catch { return say("Collage refusé. Touche le bouton, puis « Coller » dans la bulle d'iOS.", true); }
-  navigator.storage?.persist?.(); add(v);
-};
+  let v; try { v = await navigator.clipboard.readText(); } catch { return tell("Collage refusé", "Recommence, puis touche « Coller » dans la bulle d'iOS."); }
+  navigator.storage?.persist?.(); add(v, into);
+}
 
 /* --- lecture --- */
 const mix = (x) => { x = [...x]; for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; };
@@ -120,7 +117,7 @@ function sync() {
 // iOS : déclare une vraie lecture audio (écran verrouillé, bouton silencieux).
 try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
 // Image du bloc de lecture d'iOS : le lecteur, dans sa couleur, avec la pochette du son.
-const VERSION = 15, arts = new Map();
+const VERSION = 16, arts = new Map();
 let artState = "aucun son lancé", metaKey = "";
 async function hosted(k, blob) { // adresse https servie par le service worker : le format le mieux accepté par iOS
   const url = `/art/${encodeURIComponent(k)}.jpg`, c = await caches.open("bande-son-art");
@@ -131,10 +128,10 @@ async function hosted(k, blob) { // adresse https servie par le service worker :
 }
 const inline = (blob) => new Promise((ok, ko) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = ko; f.readAsDataURL(blob); });
 async function art(id) {
-  const t = byId(id), k = `${id}-${color}${COLORS[color]}-${VERSION}`; if (!t || arts.has(k)) return;
+  const t = byId(id), k = `${id}-${skin.key}-${VERSION}`; if (!t || arts.has(k)) return;
   arts.set(k, null); if (arts.size > 6) arts.delete(arts.keys().next().value);
   try {
-    const blob = await portrait(t.img, tint(), texture());
+    const blob = await portrait(t.img, skin);
     const url = await (navigator.serviceWorker?.controller ? hosted(k, blob) : Promise.reject()).catch(() => inline(blob));
     arts.set(k, url); artState = `image prête (${Math.round(blob.size / 1024)} Ko, ${url.startsWith("data") ? "intégrée" : "https"})`;
   } catch (e) { setTimeout(() => arts.delete(k), 60000); artState = "échec : " + (e?.message || e?.type || e); }
@@ -142,7 +139,7 @@ async function art(id) {
 }
 function meta() {
   const t = byId(cur); if (!t || !("mediaSession" in navigator)) return;
-  const k = `${cur}-${color}${COLORS[color]}-${VERSION}`; if (!arts.has(k)) art(cur);
+  const k = `${cur}-${skin.key}-${VERSION}`; if (!arts.has(k)) art(cur);
   const u = arts.get(k), key = [k, u, from].join("|");
   if (key === metaKey && navigator.mediaSession.metadata) return; // Safari recharge l'image à chaque affectation
   metaKey = key;
@@ -209,7 +206,7 @@ async function play(id) {
   if (!byId(id)) return;
   const n = ++token; pending = true; crossing = null;
   if (!unlocked) { unlocked = true; els.forEach((e) => { e.src = SILENCE; e.play().catch(() => {}); }); } // iOS : autorise les deux lecteurs pendant le geste
-  enter(id); meta(); now(); render();
+  enter(id); meta(); now();
   const c = prep(id), res = c.r || (await c.p);
   if (n !== token) return;
   halt(); other().ready = null; a.src = res.url; a.play().catch(() => {}); pending = false; icons();
@@ -224,7 +221,7 @@ function cross() {
   const n = token; crossing = id;
   b.play().then(() => {
     if (n !== token || a.paused && !a.ended) return b.pause();
-    a = b; b.ready = null; crossing = null; enter(id); meta(); position(); now(); render(); trim();
+    a = b; b.ready = null; crossing = null; enter(id); meta(); position(); now(); trim();
   }).catch(() => {}); // refusé : « ended » enchaînera sans chevauchement
 }
 function start(list, id) { from = list; order(id); play(id || queue[0]); }
@@ -241,14 +238,13 @@ function setShuffle() {
 const resume = () => { if (!pending) a.play().catch(() => {}); };
 const pause = () => { token++; pending = false; crossing = null; halt(); icons(); };
 const playing = () => pending || !a.paused;
-const toggle = () => { if (!cur) start(view); else if (playing()) pause(); else resume(); };
-const toggleView = () => { if (cur && from === view) return toggle(); start(view); openPlayer(); };
+const toggle = () => { if (!cur) { if (tracks.length) { start(null); showNow(); } } else if (playing()) pause(); else resume(); };
 const next = () => step(1), prev = () => (a.currentTime > 3 ? (a.currentTime = 0) : step(-1));
 function state() { icons(); if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing() ? "playing" : "paused"; if (playing()) awake(); else idle(); }
 els.forEach((e) => {
   const on = (k, f) => e.addEventListener(k, () => { if (e === a && !pending) f(); });
   on("ended", () => (over() ? finish() : play(ahead())));
-  on("playing", () => { if (onDisc === null) now(); meta(); position(); trim(); prep(ahead()); art(ahead()); });
+  on("playing", () => { if (ended) { ended = null; lcd(); } meta(); position(); trim(); prep(ahead()); art(ahead()); });
   on("seeked", position); on("play", state); on("pause", () => { if (!a.ended) state(); });
   on("timeupdate", () => { tick(); cross(); }); on("durationchange", tick);
 });
@@ -259,7 +255,7 @@ const time = (s) => (isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s 
 const perTurn = (d) => Math.min(60, Math.max(10, d / 2));
 let ringAt = 0;
 function ring(s, d) {
-  if (!d) return;
+  if (!d || held?.moved) return;
   const deg = (s / perTurn(d)) * 360, k = $("knurl");
   k.style.transition = !seeking && Math.abs(deg - ringAt) < 40 ? "transform .27s linear" : "none";
   k.style.transform = `rotate(${deg}deg)`; ringAt = deg;
@@ -267,41 +263,77 @@ function ring(s, d) {
 function tick() {
   const d = a.duration || 0, s = seeking ? ($("seek").value / 1000) * d : a.currentTime, p = d ? (s / d) * 100 : 0;
   if (!seeking) $("seek").value = p * 10;
-  $("arc").style.strokeDasharray = `${p} 100`; ring(s, d); $("bar").style.setProperty("--p", p + "%");
+  $("arc").style.strokeDasharray = `${p} 100`; ring(s, d);
   $("cur").textContent = time(s); $("dur").textContent = time(d);
 }
 $("seek").oninput = () => { seeking = true; tick(); };
 $("seek").onchange = () => { if (a.duration) a.currentTime = ($("seek").value / 1000) * a.duration; seeking = false; };
 
-let held = null;
-const angle = (e) => { const b = $("jog").getBoundingClientRect(); return Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2); };
-$("jog").onpointerdown = (e) => { if (held || !cur || !a.duration || pending) return; held = { id: e.pointerId, a: angle(e), s: a.currentTime, el: a, moved: false, turn: 0 }; };
+/* --- bague et boutons --- : tourner = faire défiler (menu) ou avancer (lecture) ; centre = valider ou pause */
+let held = null, turned = 0, pressed = 0, long = false;
+const NOTCH = 0.4; // environ 23° par cran
+const polar = (e) => { // centre calculé sans l'inclinaison 3D de la bague, qui fausserait l'angle
+  const j = $("jog"), d = j.offsetParent.getBoundingClientRect(), x = e.clientX - d.left - j.offsetLeft - j.offsetWidth / 2, y = e.clientY - d.top - j.offsetTop - j.offsetHeight / 2; return { a: Math.atan2(y, x), r: Math.hypot(x, y) / j.offsetWidth };
+};
+$("jog").onpointerdown = (e) => { const q = polar(e); if (held || q.r < 0.23) return; held = { id: e.pointerId, a: q.a, moved: false, turn: 0, left: 0, at: e.timeStamp }; };
 $("jog").onpointermove = (e) => {
   const g = held; if (!g || g.id !== e.pointerId) return;
-  if (g.el !== a || pending) { held = null; seeking = false; return; } // le son a changé pendant le geste
-  let d = angle(e) - g.a; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI;
-  if (!g.moved && Math.abs((g.turn += d)) < 0.12) { g.a = angle(e); return; } // simple appui : laisse agir le bouton
-  if (!g.moved) $("jog").setPointerCapture(e.pointerId); // le geste devient une rotation, plus un clic
-  g.a = angle(e); g.s = Math.max(0, Math.min(a.duration - 0.3, g.s + (d / (2 * Math.PI)) * perTurn(a.duration)));
-  g.click = (g.click || 0) + Math.abs(d); if (g.click > 0.2) { g.click = 0; if (fx) notch(); }
-  g.moved = seeking = true; $("seek").value = (g.s / a.duration) * 1000; tick();
+  const q = polar(e); let d = q.a - g.a; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; g.a = q.a; if (q.r < 0.12) return;
+  if (!g.moved && Math.abs((g.turn += d)) < 0.12) return; // simple appui : laisse agir le bouton
+  if (!g.moved) { $("jog").setPointerCapture(e.pointerId); g.moved = true; d = g.turn; } // le geste devient une rotation, plus un clic
+  turned = ringAt + (d * 180) / Math.PI; ringAt = turned; const k = $("knurl"); k.style.transition = "none"; k.style.transform = `rotate(${turned}deg)`;
+  const speed = Math.abs(d) / Math.max(1, e.timeStamp - g.at) * 1000, gap = menu.shown ? NOTCH : 0.55; g.at = e.timeStamp; g.left += d;
+  while (Math.abs(g.left) >= gap) { const n = Math.sign(g.left); g.left -= n * gap; if ((menu.shown ? menu.move(n * (menu.size() > 25 && speed > 9 ? 4 : 1)) : leaf(n)) && fx) notch(); }
 };
-$("jog").onpointerup = $("jog").onpointercancel = (e) => { const g = held; if (!g || g.id !== e.pointerId) return; held = null; if (g.moved && g.el === a) a.currentTime = g.s; seeking = false; };
+$("jog").onpointerup = $("jog").onpointercancel = (e) => { if (held?.id === e.pointerId) held = null; };
+/* Pochettes en 3D : en écoute, chaque cran passe au son voisin ; il démarre dès que la bague s'arrête. */
+const flow = { on: false, k: 0, map: new Map(), t: 0, off: 0 };
+const pickId = () => queue[((flow.k % queue.length) + queue.length) % queue.length];
+function leaf(n) {
+  if (!cur || queue.length < 2) return false;
+  clearTimeout(flow.t); clearTimeout(flow.off);
+  if (!flow.on) { flow.on = true; flow.k = Math.max(0, queue.indexOf(cur)); flow.map.clear(); $("flow").replaceChildren(); fan(); $("flow").getBoundingClientRect(); $("win").classList.add("fl"); }
+  flow.k += n; fan(); lcd(); flow.t = setTimeout(land, 420); return true;
+}
+function fan() {
+  for (let j = flow.k - 4; j <= flow.k + 4; j++) if (!flow.map.has(j)) {
+    const i = document.createElement("img"); i.alt = ""; i.src = byId(queue[((j % queue.length) + queue.length) % queue.length])?.img || ICON; flow.map.set(j, i); $("flow").append(i); pose(i, j - flow.k + Math.sign(j - flow.k) * 0.6);
+  }
+  $("flow").getBoundingClientRect();
+  for (const [j, i] of flow.map) { const o = j - flow.k; if (Math.abs(o) > 6) { i.remove(); flow.map.delete(j); } else pose(i, o); }
+}
+function pose(i, o) {
+  const m = Math.abs(o), g = Math.sign(o), q = Math.min(1, m);
+  i.style.transform = `translateX(${g * (q * 70 + Math.max(0, m - 1) * 30)}%) translateZ(${40 - q * 130}px) rotateY(${-g * q * 58}deg)`; i.style.opacity = m > 3.5 ? 0 : 1; i.style.zIndex = 20 - Math.round(m * 2); i.style.filter = `brightness(${1 - Math.min(0.55, m * 0.2)})`;
+}
+function land() { // la bague s'est arrêtée : lance le son choisi, puis revient au vinyle
+  if (held?.moved) { flow.t = setTimeout(land, 200); return; }
+  const id = pickId(); if (id && id !== cur) { quiet = true; play(id); quiet = false; }
+  flow.off = setTimeout(shut, 650);
+}
+function shut() { clearTimeout(flow.t); clearTimeout(flow.off); if (!flow.on) return; flow.on = false; $("win").classList.remove("fl"); lcd(); }
+$("ok").onpointerdown = () => { long = false; clearTimeout(pressed); pressed = setTimeout(() => { long = true; if (fx) tap(); options(); }, 550); };
+$("ok").onpointerup = $("ok").onpointercancel = $("ok").onpointerleave = () => clearTimeout(pressed);
+$("ok").onclick = () => { if (long) { long = false; return; } if (menu.shown) menu.pick(); else toggle(); };
+$("up").onclick = () => { shut(); if (!menu.shown) { if (menu.depth()) menu.show(); else menu.open(home); } else if (menu.depth() > 1) menu.back(); else if (cur) showNow(); };
+for (const [k, d, f] of [["next", 1, next], ["prev", -1, prev]]) { // maintenir : avance ou recule dans le son
+  let t = 0, ran = false; const b = $(k), stop = () => { clearTimeout(t); clearInterval(t); };
+  b.onpointerdown = () => { ran = false; stop(); t = setTimeout(() => { ran = true; t = setInterval(() => { if (!held?.moved && a.duration && !pending) { a.currentTime = Math.max(0, Math.min(a.duration - 0.5, a.currentTime + d * 1.5)); tick(); } }, 150); }, 450); };
+  b.onpointerup = b.onpointercancel = b.onpointerleave = stop; b.onclick = () => { if (ran) { ran = false; return; } shut(); f(); };
+} $("jog").oncontextmenu = (e) => e.preventDefault();
 
 /* --- affichage --- */
 function icons() {
   const p = playing() ? PAUSE : PLAY, l = playing() ? "Pause" : "Lecture";
   $("full").classList.toggle("on", playing());
-  const here = playing() && from === view;
-  $("main").innerHTML = svg(here ? PAUSE : PLAY, 26); $("main").ariaLabel = here ? "Pause" : "Lecture";
-  all(".sh").forEach((b) => { b.classList.toggle("on", shuffle); b.setAttribute("aria-pressed", shuffle); });
-  all(".pp").forEach((b) => { b.innerHTML = svg(p, 30); b.ariaLabel = l; });
+  const list = menu.shown, b = $("ok"), k = list ? "ok" : p; if (b.dataset.k !== k) { b.dataset.k = k; b.innerHTML = list ? "<b>OK</b>" : svg(p, 30); }
+  b.ariaLabel = list ? "Valider" : l; $("up").ariaLabel = list ? "Retour" : "Menu";
 }
 /* --- baladeur --- */
-let dir = 1, onDisc = null, roll = null;
+let dir = 1, onDisc = null, roll = null, quiet = false;
 const calm = matchMedia("(prefers-reduced-motion:reduce)");
 function swap(t) { // l'ancien disque sort d'un côté, le nouveau entre de l'autre
-  const d = $("disc"), old = onDisc && $("full").classList.contains("up") && !calm.matches ? d.cloneNode(true) : null;
+  const d = $("disc"), old = onDisc && !quiet && !menu.shown && $("full").classList.contains("up") && !calm.matches ? d.cloneNode(true) : null;
   $("win").querySelectorAll(".ghost").forEach((g) => g.remove());
   d.getAnimations().forEach((x) => x.cancel());
   d.querySelectorAll("img").forEach((i) => (i.src = t.img));
@@ -320,47 +352,39 @@ function marquee() {
   const over = m.scrollWidth - m.parentElement.clientWidth;
   if (over > 0 && !calm.matches) roll = m.animate([{ transform: "none" }, { transform: "none", offset: 0.15 }, { transform: `translateX(${-over}px)`, offset: 0.85 }, { transform: `translateX(${-over}px)` }], { duration: 3000 + over * 40, iterations: Infinity, direction: "alternate" });
 }
-function openPlayer() {
-  if (!cur || $("full").classList.contains("up")) return;
-  $("full").classList.add("up"); marquee(); idle();
-  if (!calm.matches) $("sheen").animate([{ transform: "translateX(-110%)" }, { transform: "translateX(110%)" }], { duration: 1300, delay: 300, easing: "ease-in-out" });
+let ended = null, title = ""; // ended : minutes de la session qui vient de finir
+function lcd() {
+  const t = byId(flow.on ? pickId() : cur), top = ended && !flow.on ? "Session terminée" : t?.title || "Bande-son";
+  document.querySelector(".lcd .au").textContent = msg || (ended ? `${ended} min coupé de tout` : t ? t.author : "Tourne la bague, appuie au centre");
+  if (top !== title) { title = top; $("mt").textContent = top; marquee(); }
 }
 function now() {
-  const t = byId(cur); $("mini").hidden = !t; if (!t) return $("full").classList.remove("up");
-  all(".c").forEach((e) => (e.src = t.img)); all(".ti").forEach((e) => (e.textContent = t.title)); all(".au").forEach((e) => (e.textContent = t.author));
-  if (onDisc !== t.id) { swap(t); $("mt").textContent = t.title; marquee(); }
+  const t = byId(cur); if (!t) { title = ""; lcd(); if (!menu.shown) menu.show(); return; }
+  if (onDisc !== t.id) swap(t);
+  ended = null; lcd(); redraw();
 }
+function showNow() { if (cur) { shut(); menu.hide(); } }
 async function del(t) {
-  if (!confirm(`Supprimer « ${t.title.slice(0, 60)} » de l'iPhone ?`)) return;
   const hit = lists.filter((l) => l.ids.includes(t.id));
   hit.forEach((l) => (l.ids = l.ids.filter((x) => x !== t.id)));
   await write((s, p) => { s.delete(t.id); hit.forEach((l) => p.put({ ...l })); });
   if (t.id === cur) { pause(); els.forEach((e) => { e.removeAttribute("src"); e.load(); e.ready = null; }); cur = null; if ("mediaSession" in navigator) navigator.mediaSession.metadata = null; }
-  tracks = tracks.filter((x) => x !== t); queue = queue.filter((x) => x !== t.id); lap = null; now(); render();
+  tracks = tracks.filter((x) => x !== t); queue = queue.filter((x) => x !== t.id); lap = null; onDisc = cur ? onDisc : null; now(); redraw();
 }
-// Menu du bas : [libellé, action, coché ?]. Une action qui renvoie true garde le menu ouvert.
-function sheet(title, build, note = "") {
-  const draw = () => {
-    $("shT").textContent = title;
-    $("shL").replaceChildren(...build().map(([text, fn, on, swatch]) => {
-      const b = document.createElement("button"), l = document.createElement("span"); l.textContent = text; b.append(l);
-      if (swatch) { const i = document.createElement("i"); i.className = "sw"; i.style.background = swatch; b.prepend(i); b.classList.add("cl"); }
-      if (on !== undefined) { b.classList.add("ck"); if (on) b.classList.add("on"); b.setAttribute("aria-pressed", on); }
-      b.onclick = async () => { if ((await fn()) === true) draw(); else $("sheet").close(); };
-      return b;
-    }));
-  };
-  $("shN").textContent = note; draw(); $("sheet").showModal();
+let model = "Studio", color = "Noir", skin = null; // skin : apparence résolue du modèle et de sa teinte
+function kept() { // choix enregistrés
+  color = COLORS[localStorage.getItem("color")] ? localStorage.getItem("color") : "Noir";
+  model = MODELS[localStorage.getItem("model")] ? localStorage.getItem("model") : localStorage.getItem("color") === "Noyer" ? "Noyer" : "Studio";
 }
-const texture = () => (color === "Noyer" ? "/wood.webp" : "/plate.webp"), tint = () => (color === "Noyer" ? "#ffffff" : COLORS[color]);
-let color = COLORS[localStorage.getItem("color")] ? localStorage.getItem("color") : "Noir";
-const paint = () => { const f = $("full").style; f.setProperty("--body", tint()); f.setProperty("--dot", COLORS[color]); f.setProperty("--tex", `url(${texture()})`); };
-$("color").onclick = () => sheet("Réglages du lecteur", () => Object.entries(COLORS).map(([n, c]) => [n, () => { if (n === "Perso") { $("sheet").close(); $("pick").click(); } color = n; localStorage.setItem("color", n); paint(); meta(); }, n === color, c]).concat([
-  ["Mode veille", () => { rest = !rest; localStorage.setItem("rest", rest ? "1" : "0"); idle(); return true; }, rest],
-  ["Clics et craquement vinyle", () => { fx = !fx; localStorage.setItem("fx", fx ? "1" : "0"); if (fx) tap(); refresh(); return true; }, fx]]), `Version ${VERSION} · Écran verrouillé : ${artState}`);
-$("pick").value = COLORS.Perso;
-$("pick").oninput = () => { COLORS.Perso = $("pick").value; localStorage.setItem("custom", COLORS.Perso); paint(); };
-$("pick").onchange = () => meta();
+let cap = localStorage.getItem("cap") !== "0"; // embout clair qui masque l'heure et la batterie (texte blanc d'iOS)
+function paint() {
+  const c = model === "Bonbon" && color === "Noir" ? "Rose" : color; // le plastique translucide ne rend rien en noir
+  skin = look(model, COLORS[c]); skin.key = model + (skin.tint ? c + COLORS[c] : "");
+  const f = $("full"), v = { "--body": skin.body, "--tex": `url(${skin.tex})`, "--acc": skin.acc, "--hi": skin.hi, "--bg": skin.bg, "--bg2": skin.bg2, "--ink": skin.ink, "--ico": skin.ico, "--ish": skin.ishade, "--knob": `url(${skin.ring[2]})` };
+  for (const k in v) f.style.setProperty(k, v[k]);
+  f.dataset.look = skin.cls + (skin.paper ? " papier" : "") + (cap ? " cap" : ""); const [a, b] = all(".ringi"); if (!a.src.endsWith(skin.ring[0])) { a.src = skin.ring[0]; b.src = skin.ring[1]; }
+}
+kept();
 paint();
 function refresh() { // les sons suivants sont repréparés avec ou sans craquement
   if (!crossing) other().ready = null;
@@ -382,9 +406,7 @@ function weather() {
   $("full").dataset.amb = amb; sky.set(amb, on, calm.matches, f.contains("zz"));
 }
 const lamp = (v) => $("full").style.setProperty("--dim", v); // 0 : allumée, 1 : éteinte
-$("mood").onclick = () => sheet("Ambiance", () => [
-  ...Object.entries(MODES).map(([k, n]) => [n, () => { if (k === amb) return; amb = k; localStorage.setItem("amb", k); lamp(0); if (session) count(); weather(); if (hum) remix(); }, k === amb]),
-  ["Bruit de fond", () => { hum = !hum; localStorage.setItem("hum", hum ? "1" : "0"); if (amb) remix(); return true; }, hum]]);
+function setAmb(k) { if (k === amb) return; amb = k; localStorage.setItem("amb", k); lamp(0); if (session) count(); weather(); if (hum) remix(); }
 addEventListener("resize", () => weather());
 
 $("jog").addEventListener("click", (e) => { if (fx && e.target.closest("button")) tap(); });
@@ -393,37 +415,24 @@ $("jog").addEventListener("click", (e) => { if (fx && e.target.closest("button")
 let session = null; // { end, min }
 const over = () => !!session && Date.now() >= session.end;
 const remain = () => Math.max(0, Math.ceil((session.end - Date.now()) / 1000));
-function begin(min) {
+function begin(min, list) {
   localStorage.setItem("session", min); clearInterval(session?.clock);
   session = { end: Date.now() + min * 60000, min, clock: setInterval(count, 1000) };
-  start(view); openPlayer(); count(); idle();
+  start(list); showNow(); count(); idle();
 }
 function count() {
-  $("left").hidden = !session; $("sess").textContent = session ? "Session en cours" : "Session coupée";
+  $("left").hidden = !session;
   if (!session) return;
   $("left").textContent = over() ? "Dernier son" : time(remain());
   if (amb === "lampe") lamp(Math.min(1, 1 - remain() / (session.min * 60)).toFixed(3));
   if (over() && (!playing() || a.duration - a.currentTime > 300)) finish(); // en pause, ou son très long
 }
-function stopSession() { clearInterval(session?.clock); session = null; count(); }
+function stopSession() { clearInterval(session?.clock); session = null; count(); redraw(); }
 function finish() {
   const { min } = session; stopSession(); pause();
-  roll?.cancel(); $("mt").textContent = "Session terminée"; document.querySelector(".lcd .au").textContent = `${min} min coupé de tout`;
-  onDisc = null; idle(); if (amb === "lampe") { $("full").classList.add("zz"); weather(); } // la lampe reste éteinte
-  // au prochain son, l'écran se remet à jour
+  ended = min; showNow(); lcd(); idle(); if (amb === "lampe") { $("full").classList.add("zz"); weather(); } // la lampe reste éteinte
 }
-function quit() {
-  if (!confirm(over() ? "Quitter la session ?" : `Il reste ${Math.ceil(remain() / 60)} min. Quitter la session ?`)) return false;
-  stopSession(); lamp(0); idle(); return true;
-}
-$("sess").onclick = () => {
-  if (session) return openPlayer();
-  let min = +localStorage.getItem("session") || 25;
-  sheet(`Session coupée · ${listOf(view)?.name || "Tous les sons"}`, () => [
-    ...[25, 45, 60].map((n) => [`${n} min`, () => { min = n; return true; }, n === min]),
-    ["Commencer", () => begin(min)],
-  ], "Pour bloquer les autres apps : lance l'Accès guidé (3 appuis sur le bouton latéral).");
-};
+const quit = () => { stopSession(); lamp(0); idle(); };
 
 /* --- veille : écran gardé allumé, image presque noire --- */
 const IDLE = 20000;
@@ -436,50 +445,99 @@ async function awake() {
 }
 function idle() { // appelé à chaque geste ou changement d'état
   clearTimeout(timer); $("full").classList.remove("zz"); awake(); weather();
-  timer = setTimeout(() => { if (!held && !$("sheet").open && listening()) { $("full").classList.add("zz"); weather(); } else if (listening()) idle(); }, session ? 8000 : IDLE);
+  timer = setTimeout(() => { if (!held && listening()) { showNow(); $("full").classList.add("zz"); weather(); } else if (listening()) idle(); }, session ? 8000 : IDLE);
 }
 for (const k of ["pointerdown", "pointerup", "keydown"]) addEventListener(k, () => { if (!$("full").classList.contains("zz")) idle(); }, true);
 $("wake").onclick = () => { if (!session) lamp(0); idle(); }; // le premier toucher réveille, sans rien déclencher d'autre
 document.addEventListener("visibilitychange", idle);
-const trackMenu = (t) => sheet(t.title, () => [
-  ...lists.map((l) => [l.name, async () => { await toggleIn(l, t.id); return true; }, l.ids.includes(t.id)]),
-  ["Nouvelle playlist", async () => { await newList([t.id]); render(); return true; }],
-  ["Supprimer le son", () => del(t)],
-]);
-const listMenu = (l) => sheet(l.name, () => [
-  ["Renommer", async () => { const n = askName(l.name); if (n) { l.name = n; await saveList(l); render(); } }],
-  ["Supprimer la playlist", async () => {
-    if (!confirm(`Supprimer la playlist « ${l.name} » ? Les sons restent dans Tous les sons.`)) return;
-    await write((_, p) => p.delete(l.id)); lists = lists.filter((x) => x !== l); view = null; if (from === l.id) from = l.id + "#"; render();
-  }],
-]);
-function render() {
-  const items = shown(), l = listOf(view);
-  $("name").textContent = l ? l.name : "Tous les sons"; $("lm").hidden = !l;
-  $("count").textContent = items.length + (items.length > 1 ? " titres" : " titre");
-  $("empty").hidden = items.length > 0; $("sess").hidden = !items.length && !session; $("main").hidden = $("sh1").hidden = !items.length;
-  $("empty").innerHTML = l && tracks.length ? "Playlist vide.<br>Colle un lien, ou touche ••• à côté d'un son dans Tous les sons." : "Dans TikTok : Partager, puis Copier le lien.<br>Reviens ici et touche le bouton Coller.";
-  const chip = (text, on, fn) => { const b = document.createElement("button"); b.textContent = text; if (on) { b.className = "on"; b.setAttribute("aria-current", "true"); } b.onclick = fn; return b; };
-  $("chips").replaceChildren(chip("Tous les sons", !l, () => { view = null; render(); }),
-    ...lists.map((x) => chip(x.name, x === l, () => { view = x.id; render(); })),
-    chip("+ Playlist", false, async () => { const n = await newList(); if (n) { view = n.id; render(); $("chips").scrollLeft = 1e5; } }));
-  $("list").replaceChildren(...items.map((t) => {
-    const li = document.createElement("li"); li.className = t.id === cur ? "on" : "";
-    li.innerHTML = `<button class="t"><img alt=""><span class="x"><b></b><span></span></span></button><button class="del" aria-label="Options">${svg("M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z", 22)}</button>`;
-    li.querySelector("img").src = t.img; li.querySelector("b").textContent = t.title; li.querySelector(".x span").textContent = t.author;
-    li.querySelector(".t").onclick = () => { start(view, t.id); openPlayer(); }; li.querySelector(".del").onclick = () => trackMenu(t);
-    return li;
-  }));
-  icons();
+
+/* --- écrans du baladeur --- */
+const menu = createMenu($("menu"), { still: () => calm.matches, changed: () => { icons(); $("full").classList.toggle("list", menuOn()); } });
+function menuOn() { return $("menu").classList.contains("in"); }
+const go = (make, sel) => () => menu.open(make, sel);
+const redraw = () => menu.draw();
+const many = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
+const tell = (t, text) => menu.open(() => ({ title: t, items: [{ t: "Retour", fn: () => menu.back() }], note: text }));
+const sure = (t, yes, fn, text) => menu.open(() => ({ title: t, items: [{ t: "Annuler", fn: () => menu.back() }, { t: yes, fn }], note: text }));
+
+const home = () => ({ title: "Menu", items: [
+  ...(cur ? [{ t: "En lecture", sub: byId(cur)?.title, more: true, fn: showNow }] : []),
+  { t: "Playlists", sub: String(lists.length || ""), more: true, fn: go(playlists) },
+  { t: "Tous les sons", sub: String(tracks.length || ""), more: true, fn: go(songs(null)) },
+  { t: busy ? "Ajout en cours…" : "Coller un lien TikTok", fn: () => paste(null) },
+  { t: session ? "Session en cours" : "Session coupée", more: true, fn: () => (session ? menu.open(running) : tracks.length ? menu.open(lengths) : tell("Aucun son", "Ajoute d'abord un son.")) },
+  { t: "Ambiance", sub: amb ? MODES[amb] : "", more: true, fn: () => menu.open(moods, Object.keys(MODES).indexOf(amb)) },
+  { t: "Modèle", sub: model, more: true, fn: () => menu.open(models(), Object.keys(MODELS).indexOf(model)) },
+  ...(skin.tint ? [{ t: "Couleur", sub: color, more: true, fn: () => menu.open(paints(), Object.keys(COLORS).indexOf(color)) }] : []),
+  { t: "Réglages", more: true, fn: go(settings) }] });
+const playlists = () => ({ title: "Playlists", items: [
+  ...lists.map((l) => ({ t: l.name, sub: String(shown(l.id).length), more: true, mark: false, fn: go(songs(l.id)), hold: go(edit(l)) })),
+  { t: "Nouvelle playlist", more: true, fn: go(naming((n) => newList(n).then((l) => { menu.back(); menu.open(songs(l.id)); }))) }] });
+const songs = (id) => () => {
+  const l = listOf(id), items = shown(id);
+  return { title: l ? l.name : "Tous les sons", note: items.length ? "" : l ? "Playlist vide. Colle un lien ici, ou maintiens le centre sur un son pour l'ajouter." : "Dans TikTok : Partager, puis Copier le lien. Ensuite, colle-le ici.", items: [
+    ...(items.length ? [{ t: shuffle ? "Tout lire en aléatoire" : "Tout lire", fn: () => { start(id); showNow(); } }] : []),
+    ...items.map((t) => ({ t: t.title, img: t.img, mark: t.id === cur, fn: () => { if (t.id !== cur || from !== id) start(id, t.id); showNow(); }, hold: go(track(t.id)) })),
+    { t: busy ? "Ajout en cours…" : "Coller un lien TikTok", fn: () => paste(l) },
+    ...(l ? [{ t: "Modifier la playlist", more: true, fn: go(edit(l)) }] : [])] };
+};
+const track = (id) => () => { const t = byId(id); return { title: t?.title || "Son", items: t ? [
+  { t: "Ajouter à une playlist", more: true, fn: go(choose(id)) },
+  { t: shuffle ? "Aléatoire : activé" : "Aléatoire : coupé", on: shuffle, fn: () => { setShuffle(); redraw(); } },
+  { t: "Supprimer le son", more: true, fn: () => sure("Supprimer ?", "Supprimer", async () => { await del(t); menu.back(2); }, "Le son sera effacé de l'iPhone.") }] : [] }; };
+const choose = (id) => () => ({ title: "Ajouter à", items: [
+  ...lists.map((l) => ({ t: l.name, on: l.ids.includes(id), fn: () => toggleIn(l, id) })),
+  { t: "Nouvelle playlist", more: true, fn: go(naming((n) => newList(n, [id]).then(() => menu.back()))) }] });
+const edit = (l) => () => ({ title: l.name, items: [
+  { t: "Renommer", more: true, fn: go(naming(async (n) => { l.name = n; await saveList(l); menu.back(); })) },
+  { t: "Supprimer la playlist", more: true, fn: () => sure("Supprimer ?", "Supprimer", async () => {
+    await write((_, p) => p.delete(l.id)); lists = lists.filter((x) => x !== l); if (from === l.id) { from = l.id + "#"; } menu.back(9); menu.open(playlists);
+  }, "Les sons restent dans Tous les sons.") }] });
+const naming = (done) => () => ({ title: "Nom", items: [{ t: "Écrire à la bague", more: true, fn: () => menu.open(writer(done)) }, ...["Chill", "Sport", "Nuit", "Voiture", "Triste", "Soirée", "Focus", "Souvenirs"].filter((n) => !lists.some((l) => l.name === n)).map((n) => ({ t: n, fn: () => done(n) }))] });
+const writer = (done) => { // saisie d'un nom lettre par lettre
+  const keys = ["Valider", "Effacer", "Espace", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZÉÈÀÇ0123456789'&-!"]; let k = 3, name = "";
+  const esc = (x) => x.replace(/[&<]/g, (c) => (c === "&" ? "&amp;" : "&lt;")), at = (i) => esc(keys[(i + keys.length) % keys.length]);
+  return () => ({ title: "Écrire le nom", note: "Tourne pour choisir, centre pour ajouter, puis Valider.",
+    html: `<div class="wn">${esc(name)}<i></i></div><div class="wk">${[-3, -2, -1, 0, 1, 2, 3].map((d) => `<span class="d${Math.abs(d)}${keys[(k + d + keys.length) % keys.length].length > 1 ? " w" : ""}">${at(k + d)}</span>`).join("")}</div>`,
+    wheel: (n) => { k = (k + n + keys.length) % keys.length; redraw(); },
+    pick: () => { const c = keys[k]; if (c === "Valider") { if (name.trim()) { menu.back(); done(name.trim()); } return; } if (c === "Effacer") name = name.slice(0, -1); else if (name.length < 24) name += c === "Espace" ? " " : name && !name.endsWith(" ") ? c.toLowerCase() : c; redraw(); } });
+};
+const lengths = () => ({ title: "Session coupée", note: "Pour bloquer les autres apps, lance l'Accès guidé : 3 appuis sur le bouton latéral.", items: [25, 45, 60].map((n) => ({ t: `${n} min`, more: true, fn: () => (lists.some((l) => shown(l.id).length) ? menu.open(withList(n)) : begin(n, null)) })) });
+const withList = (n) => () => ({ title: `${n} min avec`, items: [{ t: "Tous les sons", fn: () => { menu.back(2); begin(n, null); } }, ...lists.filter((l) => shown(l.id).length).map((l) => ({ t: l.name, fn: () => { menu.back(2); begin(n, l.id); } }))] });
+const running = () => ({ title: "Session en cours", items: [{ t: "Continuer", fn: () => { menu.back(); showNow(); } }, { t: "Arrêter la session", fn: () => { quit(); menu.back(); } }], note: session ? `Il reste ${Math.ceil(remain() / 60)} min.` : "" });
+const moods = () => ({ title: "Ambiance", items: [...Object.entries(MODES).map(([k, n]) => ({ t: n, on: k === amb, fn: () => { setAmb(k); redraw(); } })), { t: "Bruit de fond", on: hum, fn: () => { hum = !hum; localStorage.setItem("hum", hum ? "1" : "0"); if (amb) remix(); redraw(); } }] });
+const models = () => { // le modèle change sous les yeux pendant qu'on tourne ; le centre le garde
+  for (const n in MODELS) { const l = look(n, "#fff"); for (const u of [l.tex, ...l.ring]) new Image().src = u; }
+  const make = () => ({ title: "Modèle", live: (it) => { model = it.t; paint(); }, items: Object.keys(MODELS).map((n) => ({ t: n, on: n === (localStorage.getItem("model") || "Studio"), fn: () => { localStorage.setItem("model", n); kept(); paint(); meta(); if (skin.tint) menu.open(paints(), Object.keys(COLORS).indexOf(color)); else redraw(); } })) });
+  make.leave = () => { kept(); paint(); }; return make;
+};
+const paints = () => { // la couleur change sous les yeux pendant qu'on tourne ; elle n'est gardée qu'avec le centre
+  const saved = () => { kept(); paint(); };
+  const make = () => ({ title: "Couleur", live: (it) => { color = it.t; paint(); }, items: Object.entries(COLORS).map(([n, c]) => ({ t: n, dot: c, on: n === (localStorage.getItem("color") || "Noir"), more: n === "Perso", fn: () => { localStorage.setItem("color", n); saved(); meta(); if (n === "Perso") menu.open(shade()); else redraw(); } })) });
+  make.leave = saved; return make;
+};
+const shade = () => {
+  let h = +(localStorage.getItem("hue") || 320), l = +(localStorage.getItem("light") || 62), part = 0;
+  const put = () => { COLORS.Perso = `hsl(${h}, ${l > 88 || l < 24 ? 25 : 62}%, ${l}%)`; color = "Perso"; paint(); };
+  const make = () => ({ title: part ? "Clarté" : "Teinte", note: part ? "Tourne pour éclaircir ou foncer, centre pour finir." : "Tourne pour changer la teinte, centre pour continuer.", html: `<div class="hu" style="--c:${COLORS.Perso};--x:${part ? (l - 15) / 80 : h / 360}" data-p="${part}"><b></b><i></i></div>`,
+    wheel: (n) => { if (part) l = Math.max(15, Math.min(95, l + n * 4)); else h = (h + n * 8 + 360) % 360; put(); redraw(); }, pick: () => { if (part++) { menu.back(); meta(); } else redraw(); } });
+  make.leave = () => { localStorage.setItem("hue", h); localStorage.setItem("light", l); localStorage.setItem("custom", COLORS.Perso); }; put(); return make;
+};
+const settings = () => ({ title: "Réglages", items: [
+  { t: "Lecture aléatoire", on: shuffle, fn: () => { setShuffle(); redraw(); } },
+  { t: "Mode veille", on: rest, fn: () => { rest = !rest; localStorage.setItem("rest", rest ? "1" : "0"); idle(); redraw(); } },
+  { t: "Clics et craquement", on: fx, fn: () => { fx = !fx; localStorage.setItem("fx", fx ? "1" : "0"); if (fx) tap(); refresh(); redraw(); } },
+  { t: "Masquer la batterie", on: cap, fn: () => { cap = !cap; localStorage.setItem("cap", cap ? "1" : "0"); paint(); redraw(); } },
+  { t: "À propos", more: true, fn: () => tell(`Version ${VERSION}`, `${many(tracks.length, "son")}. Écran verrouillé : ${artState}.`) }] });
+const quick = () => ({ title: "Raccourcis", items: [...(cur ? [{ t: playing() ? "Pause" : "Lecture", fn: () => { toggle(); redraw(); } }, { t: "En lecture", more: true, fn: () => { menu.back(); showNow(); } }] : []), { t: "Aléatoire", on: shuffle, fn: () => { setShuffle(); redraw(); } }, { t: "Fermer", fn: () => menu.back() }] });
+function options() { // appui long au centre
+  if (!menu.shown) { if (!cur) return; if (!menu.depth()) menu.open(home); menu.open(track(cur)); } else if (!menu.hold() && menu.title() !== "Raccourcis") menu.open(quick);
 }
-$("main").onclick = toggleView; all(".sh").forEach((b) => (b.onclick = setShuffle)); $("lm").onclick = () => listMenu(listOf(view));
-$("sheet").onclick = (e) => { if (e.target === $("sheet")) $("sheet").close(); }; all(".pp").forEach((b) => (b.onclick = toggle));
-$("next").onclick = next; $("prev").onclick = prev;
-$("open").onclick = () => openPlayer(); $("close").onclick = () => { if (session && !quit()) return; $("full").classList.remove("up"); idle(); };
 
 tracks = (await req(db.transaction("t").objectStore("t").getAll())).sort((x, y) => x.added - y.added).map(hydrate);
 lists = (await req(db.transaction("p").objectStore("p").getAll())).sort((x, y) => x.added - y.added);
-render(); label();
+menu.open(home); lcd(); icons(); weather(); idle();
+if (!calm.matches) $("sheen").animate([{ transform: "translateX(-110%)" }, { transform: "translateX(110%)" }], { duration: 1300, delay: 250, easing: "ease-in-out" });
 if ("serviceWorker" in navigator) {
   const had = navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !playing() && !busy && !session) location.reload(); });
