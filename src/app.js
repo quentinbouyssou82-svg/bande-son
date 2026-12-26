@@ -207,7 +207,7 @@ const resume = () => { if (!pending) a.play().catch(() => {}); };
 const pause = () => { token++; pending = false; crossing = null; halt(); icons(); };
 const playing = () => pending || !a.paused;
 const toggle = () => { if (!cur) start(view); else if (playing()) pause(); else resume(); };
-const toggleView = () => (cur && from === view ? toggle() : start(view));
+const toggleView = () => { if (cur && from === view) return toggle(); start(view); openPlayer(); };
 const next = () => step(1), prev = () => (a.currentTime > 3 ? (a.currentTime = 0) : step(-1));
 function state() { icons(); if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing() ? "playing" : "paused"; }
 els.forEach((e) => {
@@ -220,14 +220,35 @@ els.forEach((e) => {
 for (const [k, f] of Object.entries({ play: resume, pause, stop: pause, nexttrack: next, previoustrack: prev, seekto: (d) => { a.currentTime = d.seekTime; } }))
   try { navigator.mediaSession.setActionHandler(k, f); } catch {}
 const time = (s) => (isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00");
+// Un tour de bague = 10 à 60 s selon la durée ; le repère orange suit la lecture.
+const perTurn = (d) => Math.min(60, Math.max(10, d / 2));
+let ringAt = 0;
+function ring(s, d) {
+  if (!d) return;
+  const deg = (s / perTurn(d)) * 360, k = $("knurl");
+  k.style.transition = !seeking && Math.abs(deg - ringAt) < 40 ? "transform .27s linear" : "none";
+  k.style.transform = `rotate(${deg}deg)`; ringAt = deg;
+}
 function tick() {
   const d = a.duration || 0, s = seeking ? ($("seek").value / 1000) * d : a.currentTime, p = d ? (s / d) * 100 : 0;
   if (!seeking) $("seek").value = p * 10;
-  $("seek").style.setProperty("--p", p + "%"); $("bar").style.setProperty("--p", p + "%");
+  $("arc").style.strokeDasharray = `${p} 100`; ring(s, d); $("bar").style.setProperty("--p", p + "%");
   $("cur").textContent = time(s); $("dur").textContent = time(d);
 }
 $("seek").oninput = () => { seeking = true; tick(); };
 $("seek").onchange = () => { if (a.duration) a.currentTime = ($("seek").value / 1000) * a.duration; seeking = false; };
+
+let held = null;
+const angle = (e) => { const b = $("jog").getBoundingClientRect(); return Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2); };
+$("jog").onpointerdown = (e) => { if (held || !cur || !a.duration || pending) return; $("jog").setPointerCapture(e.pointerId); held = { id: e.pointerId, a: angle(e), s: a.currentTime, el: a, moved: false }; };
+$("jog").onpointermove = (e) => {
+  const g = held; if (!g || g.id !== e.pointerId) return;
+  if (g.el !== a || pending) { held = null; seeking = false; return; } // le son a changé pendant le geste
+  let d = angle(e) - g.a; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI;
+  g.a = angle(e); g.s = Math.max(0, Math.min(a.duration - 0.3, g.s + (d / (2 * Math.PI)) * perTurn(a.duration)));
+  g.moved = seeking = true; $("seek").value = (g.s / a.duration) * 1000; tick();
+};
+$("jog").onpointerup = $("jog").onpointercancel = (e) => { const g = held; if (!g || g.id !== e.pointerId) return; held = null; if (g.moved && g.el === a) a.currentTime = g.s; seeking = false; };
 
 /* --- affichage --- */
 function icons() {
@@ -249,7 +270,8 @@ function swap(t) { // l'ancien disque sort d'un côté, le nouveau entre de l'au
   onDisc = t.id;
   if (old) {
     old.removeAttribute("id"); old.classList.add("ghost"); $("win").append(old);
-    const o = { duration: 520, easing: "cubic-bezier(.3,.8,.3,1)" }, off = (n) => `translateX(${n * 165}%) rotate(${n * 14}deg)`;
+    const o = { duration: 620, easing: "cubic-bezier(.4,.1,.2,1)" }, off = (n) => `translateX(${n * 104}%) rotate(${n * 60}deg)`;
+    const [x, y] = [d, old].map((e) => e.querySelector(".spin").getAnimations()[0]); if (x && y) { y.currentTime = x.currentTime; x.currentTime = 0; }
     old.animate([{ transform: "none" }, { transform: off(-dir) }], { ...o, fill: "forwards" }).finished.then(() => old.remove(), () => old.remove());
     d.animate([{ transform: off(dir) }, { transform: "none" }], o);
   }
@@ -259,6 +281,11 @@ function marquee() {
   const m = $("mt"); roll?.cancel(); roll = null;
   const over = m.scrollWidth - m.parentElement.clientWidth;
   if (over > 0 && !calm.matches) roll = m.animate([{ transform: "none" }, { transform: "none", offset: 0.15 }, { transform: `translateX(${-over}px)`, offset: 0.85 }, { transform: `translateX(${-over}px)` }], { duration: 3000 + over * 40, iterations: Infinity, direction: "alternate" });
+}
+function openPlayer() {
+  if (!cur || $("full").classList.contains("up")) return;
+  $("full").classList.add("up"); marquee();
+  if (!calm.matches) $("sheen").animate([{ transform: "translateX(-110%)" }, { transform: "translateX(110%)" }], { duration: 1300, delay: 300, easing: "ease-in-out" });
 }
 function now() {
   const t = byId(cur); $("mini").hidden = !t; if (!t) return $("full").classList.remove("up");
@@ -312,7 +339,7 @@ function render() {
     const li = document.createElement("li"); li.className = t.id === cur ? "on" : "";
     li.innerHTML = `<button class="t"><img alt=""><span class="x"><b></b><span></span></span></button><button class="del" aria-label="Options">${svg("M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z", 22)}</button>`;
     li.querySelector("img").src = t.img; li.querySelector("b").textContent = t.title; li.querySelector(".x span").textContent = t.author;
-    li.querySelector(".t").onclick = () => start(view, t.id); li.querySelector(".del").onclick = () => trackMenu(t);
+    li.querySelector(".t").onclick = () => { start(view, t.id); openPlayer(); }; li.querySelector(".del").onclick = () => trackMenu(t);
     return li;
   }));
   icons();
@@ -320,7 +347,7 @@ function render() {
 $("main").onclick = toggleView; all(".sh").forEach((b) => (b.onclick = setShuffle)); $("lm").onclick = () => listMenu(listOf(view));
 $("sheet").onclick = (e) => { if (e.target === $("sheet")) $("sheet").close(); }; all(".pp").forEach((b) => (b.onclick = toggle));
 $("next").onclick = next; $("prev").onclick = prev;
-$("open").onclick = () => { $("full").classList.add("up"); marquee(); }; $("close").onclick = () => $("full").classList.remove("up");
+$("open").onclick = () => openPlayer; $("close").onclick = () => $("full").classList.remove("up");
 
 tracks = (await req(db.transaction("t").objectStore("t").getAll())).sort((x, y) => x.added - y.added).map(hydrate);
 lists = (await req(db.transaction("p").objectStore("p").getAll())).sort((x, y) => x.added - y.added);
