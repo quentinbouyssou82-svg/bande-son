@@ -1,5 +1,7 @@
 import { Input, Output, Conversion, ALL_FORMATS, BlobSource, BufferTarget, Mp4OutputFormat } from "mediabunny";
 import { level, envAt } from "./level.js";
+import { tap, tick as notch, crackle } from "./sfx.js";
+import { portrait } from "./portrait.js";
 const $ = (id) => document.getElementById(id), all = (s) => document.querySelectorAll(s);
 const els = [$("a"), $("b")], ICON = "/icon-512.png";
 const svg = (d, n) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
@@ -21,7 +23,7 @@ function draw(id) {
   const shape = k === 0 ? [5, 4, 3, 2, 1].map((n) => `<circle cx="${x}" cy="300" r="${n * 48}" fill="${pal[n % 3]}"/>`).join("")
     : k === 1 ? [0, 1, 2, 3, 4].map((n) => `<rect x="${n * 60}" y="${rnd() * 220}" width="60" height="300" fill="${pal[1 + (n % 2)]}"/>`).join("")
     : `<circle cx="${x}" cy="${y}" r="62" fill="${pal[1]}"/>` + [0, 1, 2, 3].map((n) => `<rect y="${190 + n * 30}" width="300" height="${14 + n * 3}" fill="${pal[2]}"/>`).join("");
-  return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="${pal[0]}"/>${shape}</svg>`);
+  return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300"><rect width="300" height="300" fill="${pal[0]}"/>${shape}</svg>`);
 }
 const hydrate = (t) => ({ id: t.id, title: t.title, author: t.author, added: t.added, audio: t.audio, src: URL.createObjectURL(t.audio), ...(t.cover ? { img: URL.createObjectURL(t.cover) } : { img: draw(t.id), art: ICON }) });
 
@@ -115,9 +117,17 @@ function sync() {
 }
 // iOS : déclare une vraie lecture audio (écran verrouillé, bouton silencieux).
 try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+// Image du bloc de lecture d'iOS : le lecteur, dans sa couleur, avec la pochette du son.
+const arts = new Map();
+function art(id) {
+  const t = byId(id), k = id + color; if (!t || arts.has(k)) return;
+  arts.set(k, null); if (arts.size > 4) arts.delete(arts.keys().next().value);
+  portrait(t.img, COLORS[color]).then((u) => { if (arts.has(k)) arts.set(k, u); if (id === cur) meta(); }).catch(() => {});
+}
 function meta() {
   const t = byId(cur); if (!t || !("mediaSession" in navigator)) return;
-  navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.author, album: listOf(from)?.name || "Bande-son", artwork: [{ src: t.art || t.img }] });
+  art(cur); const u = arts.get(cur + color);
+  navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.author, album: listOf(from)?.name || "Bande-son", artwork: [u ? { src: u, sizes: "768x768", type: "image/jpeg" } : { src: t.art || t.img }] });
 }
 function position() {
   try { if (a.duration > 0 && isFinite(a.duration)) navigator.mediaSession.setPositionState({ duration: a.duration, playbackRate: 1, position: Math.min(a.currentTime, a.duration) }); } catch {}
@@ -134,6 +144,7 @@ const enter = (id) => { if (lap && lap[0] === id && queue.indexOf(cur) === queue
    iOS ignore audio.volume et peut couper Web Audio écran verrouillé : les fondus et
    l'égalisation du volume (level.js) sont donc inscrits dans une copie WAV temporaire du son, et deux <audio> se chevauchent. */
 const FADE = 2.5, MAX = 300, RATE = 44100;
+let fx = localStorage.getItem("fx") !== "0"; // clics + craquement
 const cache = new Map(); // id -> { p: promesse, r: résultat }
 async function bake(t) {
   const raw = { url: t.src, fade: 0 };
@@ -143,12 +154,14 @@ async function bake(t) {
     const buf = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await t.audio.arrayBuffer());
     const len = buf.length, ch = Math.min(2, buf.numberOfChannels), fade = Math.min(FADE, buf.duration / 4), n = Math.floor(fade * RATE);
     const chs = Array.from({ length: ch }, (_, c) => buf.getChannelData(c)), { gain, env } = level(chs, RATE);
+    const cr = fx ? crackle(RATE, Math.min(len, 2 * RATE)) : null;
     const pcm = new Int16Array(len * ch);
     for (let c = 0; c < ch; c++) {
       const d = chs[c];
       for (let i = 0; i < len; i++) {
         const e = Math.min(i, len - 1 - i), g = e < n ? Math.sin((e / n) * Math.PI / 2) : 1;
         pcm[i * ch + c] = Math.max(-1, Math.min(1, d[i] * gain * envAt(env, i))) * g * 32767;
+        if (cr && i < cr.length) pcm[i * ch + c] = Math.max(-32767, Math.min(32767, pcm[i * ch + c] + cr[i] * 32767));
       }
     }
     const h = new DataView(new ArrayBuffer(44)), txt = (o, x) => [...x].forEach((k, i) => h.setUint8(o + i, k.charCodeAt(0)));
@@ -209,11 +222,11 @@ const playing = () => pending || !a.paused;
 const toggle = () => { if (!cur) start(view); else if (playing()) pause(); else resume(); };
 const toggleView = () => { if (cur && from === view) return toggle(); start(view); openPlayer(); };
 const next = () => step(1), prev = () => (a.currentTime > 3 ? (a.currentTime = 0) : step(-1));
-function state() { icons(); if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing() ? "playing" : "paused"; }
+function state() { icons(); if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing() ? "playing" : "paused"; if (playing()) awake(); else idle(); }
 els.forEach((e) => {
   const on = (k, f) => e.addEventListener(k, () => { if (e === a && !pending) f(); });
   on("ended", () => play(ahead()));
-  on("playing", () => { meta(); position(); trim(); prep(ahead()); });
+  on("playing", () => { meta(); position(); trim(); prep(ahead()); art(ahead()); });
   on("seeked", position); on("play", state); on("pause", () => { if (!a.ended) state(); });
   on("timeupdate", () => { tick(); cross(); }); on("durationchange", tick);
 });
@@ -248,6 +261,7 @@ $("jog").onpointermove = (e) => {
   if (!g.moved && Math.abs((g.turn += d)) < 0.12) { g.a = angle(e); return; } // simple appui : laisse agir le bouton
   if (!g.moved) $("jog").setPointerCapture(e.pointerId); // le geste devient une rotation, plus un clic
   g.a = angle(e); g.s = Math.max(0, Math.min(a.duration - 0.3, g.s + (d / (2 * Math.PI)) * perTurn(a.duration)));
+  g.click = (g.click || 0) + Math.abs(d); if (g.click > 0.2) { g.click = 0; if (fx) notch(); }
   g.moved = seeking = true; $("seek").value = (g.s / a.duration) * 1000; tick();
 };
 $("jog").onpointerup = $("jog").onpointercancel = (e) => { const g = held; if (!g || g.id !== e.pointerId) return; held = null; if (g.moved && g.el === a) a.currentTime = g.s; seeking = false; };
@@ -286,7 +300,7 @@ function marquee() {
 }
 function openPlayer() {
   if (!cur || $("full").classList.contains("up")) return;
-  $("full").classList.add("up"); marquee();
+  $("full").classList.add("up"); marquee(); idle();
   if (!calm.matches) $("sheen").animate([{ transform: "translateX(-110%)" }, { transform: "translateX(110%)" }], { duration: 1300, delay: 300, easing: "ease-in-out" });
 }
 function now() {
@@ -319,8 +333,32 @@ function sheet(title, build) {
 const COLORS = { Noir: "#3b3c41", Gris: "#e4e7ec", Bleu: "#5f8cc4", Rouge: "#c04a42", Champagne: "#f0e2c8" };
 let color = COLORS[localStorage.getItem("color")] ? localStorage.getItem("color") : "Noir";
 const paint = () => $("full").style.setProperty("--body", COLORS[color]);
-$("color").onclick = () => sheet("Couleur du lecteur", () => Object.entries(COLORS).map(([n, c]) => [n, () => { color = n; localStorage.setItem("color", n); paint(); }, n === color, c]));
+$("color").onclick = () => sheet("Réglages du lecteur", () => Object.entries(COLORS).map(([n, c]) => [n, () => { color = n; localStorage.setItem("color", n); paint(); meta(); }, n === color, c]).concat([
+  ["Mode veille", () => { rest = !rest; localStorage.setItem("rest", rest ? "1" : "0"); idle(); return true; }, rest],
+  ["Clics et craquement vinyle", () => { fx = !fx; localStorage.setItem("fx", fx ? "1" : "0"); if (fx) tap(); refresh(); return true; }, fx]]));
 paint();
+function refresh() { // les sons suivants sont repréparés avec ou sans craquement
+  if (!crossing) other().ready = null;
+  for (const [id, c] of cache) if (id !== cur) { cache.delete(id); if (c.r?.tmp && !els.some((e) => e.src === c.r.url)) URL.revokeObjectURL(c.r.url); }
+}
+$("jog").addEventListener("click", (e) => { if (fx && e.target.closest("button")) tap(); });
+
+/* --- veille : écran gardé allumé, image presque noire --- */
+const IDLE = 20000;
+let rest = localStorage.getItem("rest") !== "0", timer = 0, lock = null;
+const listening = () => rest && playing() && $("full").classList.contains("up") && document.visibilityState === "visible";
+async function awake() {
+  if (!listening()) { lock?.release().catch(() => {}); lock = null; return; }
+  if (lock && !lock.released || !navigator.wakeLock) return;
+  try { const l = await navigator.wakeLock.request("screen"); if (listening() && (!lock || lock.released)) lock = l; else l.release(); } catch {}
+}
+function idle() { // appelé à chaque geste ou changement d'état
+  clearTimeout(timer); $("full").classList.remove("zz"); awake();
+  timer = setTimeout(() => { if (!held && !$("sheet").open && listening()) $("full").classList.add("zz"); else if (listening()) idle(); }, IDLE);
+}
+for (const k of ["pointerdown", "pointerup", "keydown"]) addEventListener(k, () => { if (!$("full").classList.contains("zz")) idle(); }, true);
+$("wake").onclick = idle; // le premier toucher réveille, sans rien déclencher d'autre
+document.addEventListener("visibilitychange", idle);
 const trackMenu = (t) => sheet(t.title, () => [
   ...lists.map((l) => [l.name, async () => { await toggleIn(l, t.id); return true; }, l.ids.includes(t.id)]),
   ["Nouvelle playlist", async () => { await newList([t.id]); render(); return true; }],
@@ -355,7 +393,7 @@ function render() {
 $("main").onclick = toggleView; all(".sh").forEach((b) => (b.onclick = setShuffle)); $("lm").onclick = () => listMenu(listOf(view));
 $("sheet").onclick = (e) => { if (e.target === $("sheet")) $("sheet").close(); }; all(".pp").forEach((b) => (b.onclick = toggle));
 $("next").onclick = next; $("prev").onclick = prev;
-$("open").onclick = () => openPlayer(); $("close").onclick = () => $("full").classList.remove("up");
+$("open").onclick = () => openPlayer(); $("close").onclick = () => { $("full").classList.remove("up"); idle(); };
 
 tracks = (await req(db.transaction("t").objectStore("t").getAll())).sort((x, y) => x.added - y.added).map(hydrate);
 lists = (await req(db.transaction("p").objectStore("p").getAll())).sort((x, y) => x.added - y.added);

@@ -6,3 +6,4 @@ Playlist personnelle des sons de vidéos TikTok, installable sur iPhone et lisib
 - `src/app.js` : source de l'app. Après modification : `npm i && npm run bundle`, puis changer la version du cache (`C`) dans `public/sw.js`.
 - `api/tik.js` : fonction Vercel qui lit le lien TikTok (repli sur tikwm.com) et relaie le fichier.
 - `tools/metal.py` : génère les textures métal `public/*.webp`.
+- `src/level.js` : égalisation du volume ; `src/sfx.js` : clics et craquement ; `src/portrait.js` : image de l'écran verrouillé.
