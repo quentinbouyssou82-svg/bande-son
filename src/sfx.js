@@ -20,6 +20,6 @@ export function crackle(fs, len) {
     const a = (0.02 + 0.09 * Math.random() ** 3) * (Math.random() < 0.5 ? -1 : 1), w = 3 + Math.random() * 14;
     for (let j = 0; j < 90 && i + j < len; j++) o[i + j] += a * Math.exp(-j / w) * Math.cos(j * 0.9);
   }
-  for (let i = 0; i < len; i++) o[i] *= Math.min(1, i / (fs * 0.02)) * (1 - i / len) ** 1.3;
+  for (let i = 0; i < len; i++) o[i] *= 0.75 * Math.min(1, i / (fs * 0.02)) * (1 - i / len) ** 1.3;
   return o;
 }

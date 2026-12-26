@@ -1,7 +1,7 @@
 // Ambiances : bruit de fond synthétisé (boucle sans couture) et effets visuels sur canvas.
 import { loudness } from "./level.js";
 export const MODES = { "": "Aucune", pluie: "Pluie", feu: "Coin du feu", neige: "Neige", lampe: "Lampe du soir" };
-const LUFS = { pluie: -35, feu: -34, neige: -37, lampe: -41 }; // la musique est à -14
+const LUFS = { pluie: -38, feu: -37, neige: -40, lampe: -44 }; // la musique est à -14
 const SEC = 16, loops = new Map();
 const rnd = (a = 1, b = 0) => b + Math.random() * (a - b), white = () => Math.random() * 2 - 1;
 

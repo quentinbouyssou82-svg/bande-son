@@ -119,7 +119,7 @@ function sync() {
 // iOS : déclare une vraie lecture audio (écran verrouillé, bouton silencieux).
 try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
 // Image du bloc de lecture d'iOS : le lecteur, dans sa couleur, avec la pochette du son.
-const VERSION = 13, arts = new Map();
+const VERSION = 14, arts = new Map();
 let artState = "aucun son lancé", metaKey = "";
 async function hosted(k, blob) { // adresse https servie par le service worker : le format le mieux accepté par iOS
   const url = `/art/${encodeURIComponent(k)}.jpg`, c = await caches.open("bande-son-art");
