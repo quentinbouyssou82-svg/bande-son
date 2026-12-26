@@ -117,7 +117,7 @@ function sync() {
 // iOS : déclare une vraie lecture audio (écran verrouillé, bouton silencieux).
 try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
 // Image du bloc de lecture d'iOS : le lecteur, dans sa couleur, avec la pochette du son.
-const VERSION = 16, arts = new Map();
+const VERSION = 17, arts = new Map();
 let artState = "aucun son lancé", metaKey = "";
 async function hosted(k, blob) { // adresse https servie par le service worker : le format le mieux accepté par iOS
   const url = `/art/${encodeURIComponent(k)}.jpg`, c = await caches.open("bande-son-art");
@@ -541,5 +541,5 @@ if (!calm.matches) $("sheen").animate([{ transform: "translateX(-110%)" }, { tra
 if ("serviceWorker" in navigator) {
   const had = navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !playing() && !busy && !session) location.reload(); });
-  navigator.serviceWorker.register("/sw.js").then((g) => document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") g.update().catch(() => {}); }));
+  navigator.serviceWorker.register("/sw.js").then((g) => document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") g?.update()?.catch(() => {}); }));
 }

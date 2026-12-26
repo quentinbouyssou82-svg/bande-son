@@ -12,7 +12,7 @@ html{background:#121212;color-scheme:dark}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;touch-action:manipulation}
 svg{display:block;fill:currentColor}
 input:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.dev{position:absolute;inset:0;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:12px;padding:calc(env(safe-area-inset-top) + 14px) 18px calc(env(safe-area-inset-bottom) + 16px);color:#2a241c;background:var(--body) var(--tex) center/100% 100%;background-blend-mode:multiply}
+.dev,.full{overflow:hidden;overflow:clip}.dev{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;gap:12px;padding:calc(env(safe-area-inset-top) + 14px) 18px calc(env(safe-area-inset-bottom) + 16px);color:#2a241c;background:var(--body) var(--tex) center/100% 100%;background-blend-mode:multiply}
 .scr{position:absolute;width:13px;height:13px;border-radius:50%;background:linear-gradient(35deg,#0000 44%,#1a1611 44% 56%,#0000 56%),conic-gradient(from 20deg,#eee,#777,#fff,#666,#ddd,#888,#eee);box-shadow:0 0 0 1.500px #3a342a,0 1.500px 0 1.500px #fff9}
 .scr:nth-of-type(1){left:13px;top:13px}.scr:nth-of-type(2){right:13px;top:13px;transform:rotate(70deg)}.scr:nth-of-type(3){left:13px;bottom:13px;transform:rotate(115deg)}.scr:nth-of-type(4){right:13px;bottom:13px;transform:rotate(25deg)}
 .knob{position:relative;display:grid;place-items:center;border-radius:50%;color:#1d1914;background:var(--knob) center/100% 100%;box-shadow:0 0 0 2px #17130e,0 0 0 3px #fff8,0 7px 10px 1px #0009;transition:transform .1s,box-shadow .1s,filter .1s}

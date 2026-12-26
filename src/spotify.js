@@ -1,17 +1,17 @@
 // Télécommande : l'app Spotify joue, le baladeur affiche et pilote (Web API, connexion PKCE).
-// Règles Spotify suivies ici : pochette intacte (ni recadrée, ni animée, ni recouverte), aucun son ajouté, bague non pilotante.
+// Règles Spotify suivies ici : pochette intacte (ni recadrée, ni animée, ni recouverte), aucun son ajouté ; la bague ne fait que parcourir les menus, c'est le bouton qui lance.
 import { MODES, scene } from "./ambience.js";
-import { COLORS } from "./skin.js";
-const VERSION = 1, API = "https://api.spotify.com/v1", AUTH = "https://accounts.spotify.com", HERE = location.origin + "/spotify";
+import { COLORS as ALL, MODELS, look } from "./skin.js";
+import { createMenu } from "./menu.js";
+const { Noyer: _, ...COLORS } = ALL;
+const VERSION = 2, API = "https://api.spotify.com/v1", AUTH = "https://accounts.spotify.com", HERE = location.origin + "/spotify";
 const SCOPES = "playlist-read-private playlist-read-collaborative user-library-read user-read-playback-state user-modify-playback-state";
 const $ = (id) => document.getElementById(id), all = (s) => document.querySelectorAll(s), K = (k) => "sp-" + k;
 const load = (k) => localStorage.getItem(K(k)), save = (k, v) => (v == null ? localStorage.removeItem(K(k)) : localStorage.setItem(K(k), v));
 const svg = (d, n) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
 const PLAY = "M7 4v16l13-8z", PAUSE = "M6 4h4v16H6zM14 4h4v16h-4z";
-const visible = () => document.visibilityState === "visible", up = () => $("full").classList.contains("up");
+const visible = () => document.visibilityState === "visible";
 const calm = matchMedia("(prefers-reduced-motion:reduce)");
-const say = (t, err) => { $("msg").textContent = t; $("msg").className = err ? "err" : ""; };
-
 /* --- connexion --- */
 const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 async function login() {
@@ -28,7 +28,7 @@ async function tokens(body) {
 }
 let renewing = null;
 const renew = () => (renewing ||= tokens({ grant_type: "refresh_token", refresh_token: load("refresh") }).finally(() => (renewing = null)));
-function logout(why = "") { for (const k of ["access", "until", "refresh", "verifier", "state"]) save(k, null); S = null; lists = []; $("full").classList.remove("up"); screen(); say(why, !!why); }
+function logout(why = "") { for (const k of ["access", "until", "refresh", "verifier", "state"]) save(k, null); S = null; lists = []; liked = null; playing = null; $("cov").removeAttribute("src"); menu.back(9); menu.show(); lcd(); icons(); if (why) tell("Déconnecté", why); }
 async function comeBack() { // retour de la page de connexion Spotify
   const q = new URLSearchParams(location.search); if (!q.has("code") && !q.has("error")) return;
   history.replaceState(null, "", "/spotify");
@@ -52,41 +52,24 @@ async function api(path, { method = "GET", body } = {}, again = true) {
 }
 
 /* --- playlists --- */
-let lists = [], open = null, seq = 0;
-const LIKED = { id: "liked", name: "Titres likés", liked: true };
-const row = (img, title, sub, fn, on) => {
-  const li = document.createElement("li"); li.className = on ? "on" : "";
-  li.innerHTML = `<button class="t"><img alt="" loading="lazy"><span class="x"><b></b><span></span></span></button>`;
-  const i = li.querySelector("img"); if (img) i.src = img; else i.style.visibility = "hidden";
-  li.querySelector("b").textContent = title; li.querySelector(".x span").textContent = sub; li.firstChild.onclick = fn; return li;
-};
+let lists = [], liked = null, playing = null, listErr = "", loading = false; // playing : liste d'où vient la lecture
 const pic = (images, want) => { const l = (images || []).filter(Boolean); return (l.filter((i) => (i.width || 640) >= want).sort((a, b) => (a.width || 640) - (b.width || 640))[0] || l[0])?.url || ""; };
-async function showLists() {
-  open = null; const n = ++seq; screen();
-  if (!lists.length) {
-    say("Chargement de tes playlists…");
-    try { let url = "/me/playlists?limit=50"; const got = []; while (url) { const j = await api(url); got.push(...j.items.filter(Boolean)); url = j.next; } lists = got; if (n === seq) say(""); }
-    catch (e) { if (n === seq && load("refresh")) say("Playlists indisponibles : " + e.message, true); return; }
-  }
-  if (n !== seq) return;
-  $("count").textContent = `${lists.length} playlist${lists.length > 1 ? "s" : ""}`;
-  $("list").replaceChildren(row("", LIKED.name, "Ta bibliothèque", () => showTracks(LIKED)), ...lists.map((l) => row(pic(l.images, 100), l.name, `${(l.items || l.tracks)?.total ?? ""} titres · ${l.owner?.display_name || ""}`.replace(/^ titres · /, ""), () => showTracks(l))));
+async function loadLists() {
+  if (lists.length || loading) return; loading = true; listErr = ""; redraw();
+  try { let url = "/me/playlists?limit=50"; const got = []; while (url) { const j = await api(url); got.push(...j.items.filter(Boolean)); url = j.next; } lists = got; }
+  catch (e) { listErr = "Playlists indisponibles : " + e.message; } loading = false; redraw();
 }
-async function showTracks(l) {
-  open = { ...l, rows: [] }; const n = ++seq, mine = open; screen(); $("list").replaceChildren(); scrollTo(0, 0); say("Chargement des titres…");
+async function loadRows(l) { // charge les titres page par page ; l.note explique un refus
+  if (l.rows) return; l.rows = []; l.busy = true; l.note = ""; redraw();
   try {
     let url = l.liked ? "/me/tracks?limit=50" : `/playlists/${l.id}/items?limit=50`, at = 0;
     while (url) {
-      const j = await api(url); if (n !== seq) return;
-      for (const it of j.items) {
-        const t = it?.item || it?.track, pos = at++; if (!t?.uri || t.is_local) continue;
-        const k = mine.rows.length; mine.rows.push({ pos, uri: t.uri, id: t.id });
-        const li = row(pic((t.album || t).images, 60), t.name, (t.artists || []).map((a) => a.name).join(", ") || t.show?.name || "", () => start(mine, k), S?.uri === t.uri); li.dataset.uri = t.uri; $("list").append(li);
-      }
-      $("count").textContent = `${j.total} titre${j.total > 1 ? "s" : ""}`; url = j.next;
+      const j = await api(url);
+      for (const it of j.items) { const t = it?.item || it?.track, pos = at++; if (t?.uri && !t.is_local) l.rows.push({ pos, uri: t.uri, name: t.name, by: (t.artists || []).map((a) => a.name).join(", ") || t.show?.name || "", img: pic((t.album || t).images, 60) }); }
+      url = j.next; redraw();
     }
-    say(mine.rows.length ? "" : "Cette playlist est vide.");
-  } catch (e) { if (n === seq) say(e.status === 403 || e.status === 404 ? "Spotify ne donne pas la liste des titres de cette playlist, mais tu peux la lancer avec Lecture." : "Titres indisponibles : " + e.message, e.status !== 403 && e.status !== 404); }
+  } catch (e) { const no = e.status === 403 || e.status === 404; l.note = no ? "Spotify ne donne pas la liste des titres de cette playlist, mais tu peux la lancer." : "Titres indisponibles : " + e.message; if (!no && !l.rows.length) l.rows = null; }
+  l.busy = false; redraw();
 }
 
 /* --- lecture --- */
@@ -106,20 +89,19 @@ async function order(path, method, body, asked = false) {
     retry = null; hold = Date.now() + 700; poll(750); return true;
   } catch (e) {
     const why = e.reason === "PREMIUM_REQUIRED" || /premium/i.test(e.message) ? "Il faut Spotify Premium pour piloter la lecture." : e.status === 403 ? "Spotify refuse cette action pour ce titre." : e.message;
-    sheet("Action impossible", () => [["OK", () => {}]], why); poll(300); return false;
+    tell("Action impossible", why); poll(300); return false;
   }
 }
 function needSpotify() {
-  sheet("Spotify n'est pas prêt", () => [["Ouvrir Spotify", () => { location.href = open?.uri || "spotify:"; }], ["Annuler", () => { retry = null; }]], "Dans Spotify, lance n'importe quel titre, puis reviens ici : ton choix démarrera tout seul.");
+  menu.open(() => ({ title: "Spotify n'est pas prêt", items: [{ t: "Ouvrir Spotify", fn: () => { location.href = "spotify:"; } }, { t: "Retour", fn: () => { retry = null; menu.back(); } }], note: "Dans Spotify, lance n'importe quel titre, puis reviens ici : ton choix démarrera tout seul." }));
 }
 async function start(l, k = 0) {
-  const r = l.rows[k];
-  const body = l.liked ? { uris: l.rows.slice(k, k + 100).map((x) => x.uri) } : { context_uri: l.uri, ...(r ? { offset: { position: r.pos } } : {}) };
+  const row = l.rows?.[k], body = l.liked ? { uris: (l.rows || []).slice(k, k + 100).map((x) => x.uri) } : { context_uri: l.uri, ...(row ? { offset: { position: row.pos } } : {}) };
   if (l.liked && !body.uris.length) return;
-  if (await order("/me/player/play", "PUT", body)) openPlayer(true);
+  playing = l; if (await order("/me/player/play", "PUT", body)) menu.hide();
 }
 function toggle() {
-  if (!S) return open ? start(open) : needSpotify();
+  if (!S) return needSpotify();
   const on = !S.playing; S.pos = place(); S.at = Date.now(); S.playing = on; hold = Date.now() + 900; icons(); idle();
   order(on ? "/me/player/play" : "/me/player/pause", "PUT");
 }
@@ -130,7 +112,7 @@ async function read() {
   if (!load("refresh")) return;
   const j = await api("/me/player"); if (Date.now() < hold) return;
   const t = j?.item; if (!t) { if (S) { S.playing = false; icons(); } return; }
-  const was = S?.uri;
+  const was = S?.uri, ctx = j.context?.uri; if (ctx && playing?.uri !== ctx) playing = lists.find((l) => l.uri === ctx) || (playing?.liked ? playing : null);
   S = { uri: t.uri, title: t.name, artist: (t.artists || []).map((a) => a.name).join(", ") || t.show?.name || "", img: pic((t.album || t).images || t.show?.images, 400), dur: t.duration_ms, pos: j.progress_ms || 0, at: Date.now(), playing: j.is_playing, shuffle: !!j.shuffle_state, link: t.external_urls?.spotify, dis: j.actions?.disallows || {} };
   if (was !== S.uri) changed(); icons(); tick(); awake();
 }
@@ -146,55 +128,68 @@ function poll(ms) { // toutes les 4 s en lecture, à la fin du titre, et jamais 
 let roll = null, swapping = 0;
 const hush = () => { $("full").classList.add("swap"); clearTimeout(swapping); swapping = setTimeout(() => $("full").classList.remove("swap"), 1600); };
 function changed() { // le vinyle rentre, la pochette est remplacée (sans animation), le vinyle ressort
-  $("mini").hidden = false; all(".ti").forEach((e) => (e.textContent = S.title)); all(".au").forEach((e) => (e.textContent = S.artist)); $("mt").textContent = S.title; marquee();
-  all("#list li[data-uri]").forEach((l) => l.classList.toggle("on", l.dataset.uri === S.uri));
-  hush(); clearTimeout(swapping); const img = S.img;
-  swapping = setTimeout(() => { all(".c,#cov").forEach((e) => { e.src = img; }); $("full").classList.remove("swap"); }, calm.matches || !up() ? 0 : 420);
+  lcd(); redraw(); hush(); clearTimeout(swapping); const img = S.img;
+  swapping = setTimeout(() => { if (img) $("cov").src = img; else $("cov").removeAttribute("src"); $("full").classList.remove("swap"); }, calm.matches || menu.shown ? 0 : 420);
+}
+let title = "";
+function lcd() {
+  const top = S?.title || "Platine"; document.querySelector(".lcd .au").textContent = S ? S.artist : load("refresh") ? "Choisis une playlist" : "Tourne la bague, appuie au centre";
+  if (top !== title) { title = top; $("mt").textContent = top; marquee(); }
 }
 function marquee() {
   const m = $("mt"); roll?.cancel(); roll = null; const over = m.scrollWidth - m.parentElement.clientWidth;
   if (over > 0 && !calm.matches) roll = m.animate([{ transform: "none" }, { transform: "none", offset: 0.15 }, { transform: `translateX(${-over}px)`, offset: 0.85 }, { transform: `translateX(${-over}px)` }], { duration: 3000 + over * 40, iterations: Infinity, direction: "alternate" });
 }
-function openPlayer(force) {
-  if ((!S && !force) || up()) return; $("full").classList.add("up"); marquee(); idle();
-  if (!calm.matches) $("sheen").animate([{ transform: "translateX(-110%)" }, { transform: "translateX(110%)" }], { duration: 1300, delay: 300, easing: "ease-in-out" });
-}
 function icons() {
-  const on = !!S?.playing, l = on ? "Pause" : "Lecture", d = S?.dis || {};
-  $("full").classList.toggle("on", on); all(".pp").forEach((b) => { b.innerHTML = svg(on ? PAUSE : PLAY, 30); b.ariaLabel = l; });
-  all(".sh").forEach((b) => { b.classList.toggle("on", !!S?.shuffle); b.setAttribute("aria-pressed", !!S?.shuffle); b.disabled = !!d.toggling_shuffle; });
-  $("next").disabled = !!d.skipping_next; $("prev").disabled = !!d.skipping_prev;
+  const on = !!S?.playing, d = S?.dis || {}, list = menu.shown, b = $("ok"), k = list ? "ok" : on ? "pause" : "play";
+  $("full").classList.toggle("on", on); $("full").classList.toggle("list", list);
+  if (b.dataset.k !== k) { b.dataset.k = k; b.innerHTML = list ? "<b>OK</b>" : svg(on ? PAUSE : PLAY, 30); } b.ariaLabel = list ? "Valider" : on ? "Pause" : "Lecture"; $("up").ariaLabel = list ? "Retour" : "Menu";
+  $("next").disabled = !S || !!d.skipping_next; $("prev").disabled = !S || !!d.skipping_prev;
 }
 const time = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 function tick() {
   if (!S) return; const p = place(), q = S.dur ? (p / S.dur) * 100 : 0;
-  $("cur").textContent = time(p); $("dur").textContent = time(S.dur); $("arc").style.strokeDasharray = `${q} 100`; $("bar").style.setProperty("--p", q + "%"); $("knurl").style.transform = `rotate(${(p / 60000) * 360}deg)`;
+  $("cur").textContent = time(p); $("dur").textContent = time(S.dur); $("arc").style.strokeDasharray = `${q} 100`; if (!held?.moved) { ringAt = (p / 60000) * 360; $("knurl").style.transform = `rotate(${ringAt}deg)`; }
 }
 setInterval(() => { if (visible() && S?.playing) tick(); }, 250);
 
-/* --- réglages, ambiances (images seules), veille --- */
-function sheet(title, build, note = "") {
-  const draw = () => { $("shT").textContent = title; $("shL").replaceChildren(...build().map(([text, fn, on, sw]) => {
-    const b = document.createElement("button"), l = document.createElement("span"); l.textContent = text; b.append(l);
-    if (sw) { const i = document.createElement("i"); i.className = "sw"; i.style.background = sw; b.prepend(i); b.classList.add("cl"); }
-    if (on !== undefined) { b.classList.add("ck"); if (on) b.classList.add("on"); b.setAttribute("aria-pressed", on); }
-    b.onclick = () => { if (fn() === true) draw(); else if (!b.dataset.keep) $("sheet").close(); }; return b;
-  })); };
-  $("shN").textContent = note; draw(); if (!$("sheet").open) $("sheet").showModal();
+/* --- bague et boutons --- */
+let held = null, ringAt = 0, pressed = 0, long = false;
+const NOTCH = 0.4, polar = (e) => { const j = $("jog"), d = j.offsetParent.getBoundingClientRect(), x = e.clientX - d.left - j.offsetLeft - j.offsetWidth / 2, y = e.clientY - d.top - j.offsetTop - j.offsetHeight / 2; return { a: Math.atan2(y, x), r: Math.hypot(x, y) / j.offsetWidth }; };
+$("jog").onpointerdown = (e) => { const q = polar(e); if (held || q.r < 0.23) return; held = { id: e.pointerId, a: q.a, moved: false, turn: 0, left: 0, at: e.timeStamp }; };
+$("jog").onpointermove = (e) => {
+  const g = held; if (!g || g.id !== e.pointerId) return;
+  const q = polar(e); let d = q.a - g.a; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; g.a = q.a; if (q.r < 0.12) return;
+  if (!g.moved && Math.abs((g.turn += d)) < 0.12) return;
+  if (!g.moved) { $("jog").setPointerCapture(e.pointerId); g.moved = true; d = g.turn; $("knurl").style.transition = "none"; }
+  ringAt += (d * 180) / Math.PI; $("knurl").style.transform = `rotate(${ringAt}deg)`;
+  const speed = (Math.abs(d) / Math.max(1, e.timeStamp - g.at)) * 1000; g.at = e.timeStamp; g.left += d;
+  while (Math.abs(g.left) >= NOTCH) { const n = Math.sign(g.left); g.left -= n * NOTCH; if (menu.shown) menu.move(n * (menu.size() > 25 && speed > 9 ? 4 : 1)); else browse(n); }
+};
+$("jog").onpointerup = $("jog").onpointercancel = (e) => { if (held?.id !== e.pointerId) return; held = null; $("knurl").style.transition = ""; };
+function browse(n) { // en écoute, tourner ouvre les titres de la playlist en cours, à côté du titre joué
+  menu.back(9); if (!playing) return menu.open(playlists);
+  const k = (playing.rows || []).findIndex((x) => x.uri === S?.uri); menu.open(songs(playing), k < 0 ? 0 : k + 1 + n);
 }
-$("sheet").onclick = (e) => { if (e.target === $("sheet")) $("sheet").close(); };
-let color = COLORS[localStorage.getItem("color")] ? localStorage.getItem("color") : "Noir", amb = MODES[load("amb")] ? load("amb") : "", rest = load("rest") !== "0", nap = 0, lock = null;
-const paint = () => { const f = $("full").style, w = color === "Noyer"; f.setProperty("--body", w ? "#fff" : COLORS[color]); f.setProperty("--dot", COLORS[color]); f.setProperty("--tex", `url(${w ? "/wood" : "/plate"}.webp)`); };
-const spotifyLink = () => { location.href = S?.link || "https://open.spotify.com"; };
-$("color").onclick = () => sheet("Réglages du lecteur", () => [
-  ...Object.entries(COLORS).map(([n, c]) => [n, () => { if (n === "Perso") { $("sheet").close(); $("pick").click(); } color = n; localStorage.setItem("color", n); paint(); }, n === color, c]),
-  ["Mode veille", () => { rest = !rest; save("rest", rest ? "1" : "0"); idle(); return true; }, rest],
-  ["Ouvrir dans Spotify", spotifyLink], ["Se déconnecter", () => logout()]], `Version ${VERSION} · Titres, pochettes et lecture fournis par Spotify.`);
-$("pick").value = COLORS.Perso; $("pick").oninput = () => { COLORS.Perso = $("pick").value; localStorage.setItem("custom", COLORS.Perso); paint(); };
-$("mood").onclick = () => sheet("Ambiance", () => Object.entries(MODES).map(([k, n]) => [n, () => { amb = k; save("amb", k); weather(); }, k === amb]), "Ici, l'ambiance est seulement visuelle : Spotify interdit d'ajouter un bruit de fond à sa musique.");
+$("ok").onpointerdown = () => { long = false; clearTimeout(pressed); pressed = setTimeout(() => { long = true; if (menu.title() !== "Raccourcis") menu.open(quick); }, 550); };
+$("ok").onpointerup = $("ok").onpointercancel = $("ok").onpointerleave = () => clearTimeout(pressed);
+$("ok").onclick = () => { if (long) { long = false; return; } if (menu.shown) menu.pick(); else toggle(); };
+$("up").onclick = () => { if (!menu.shown) menu.show(); else if (menu.depth() > 1) menu.back(); else if (S) showNow(); };
+$("next").onclick = () => skip(1); $("prev").onclick = () => skip(-1); $("jog").oncontextmenu = (e) => e.preventDefault();
+
+/* --- apparence, ambiances (images seules), veille --- */
+let model, color, skin, cap = localStorage.getItem("cap") !== "0", amb = MODES[load("amb")] ? load("amb") : "", rest = load("rest") !== "0", nap = 0, lock = null;
+function kept() { const c = localStorage.getItem("color"), m = localStorage.getItem("model"); color = COLORS[c] ? c : "Noir"; model = MODELS[m] ? m : c === "Noyer" ? "Noyer" : "Studio"; }
+function paint() {
+  skin = look(model, COLORS[model === "Bonbon" && color === "Noir" ? "Rose" : color]);
+  const f = $("full"), v = { "--body": skin.body, "--tex": `url(${skin.tex})`, "--acc": skin.acc, "--hi": skin.hi, "--bg": skin.bg, "--bg2": skin.bg2, "--ink": skin.ink, "--ico": skin.ico, "--ish": skin.ishade, "--knob": `url(${skin.ring[2]})` };
+  for (const k in v) f.style.setProperty(k, v[k]);
+  f.dataset.look = skin.cls + (skin.paper ? " papier" : "") + (cap ? " cap" : ""); const [a, b] = all(".ringi"); if (!a.src.endsWith(skin.ring[0])) { a.src = skin.ring[0]; b.src = skin.ring[1]; }
+}
+const showNow = () => { if (S) menu.hide(); };
 const sky = scene($("sky"));
-function weather() { $("full").dataset.amb = amb; sky.set(amb, up() && visible(), calm.matches, $("full").classList.contains("zz")); }
-const listening = () => rest && !!S?.playing && up() && visible();
+function weather() { $("full").dataset.amb = amb; sky.set(amb, visible(), calm.matches, $("full").classList.contains("zz")); }
+const listening = () => rest && !!S?.playing && visible();
 async function awake() {
   if (!listening()) { lock?.release().catch(() => {}); lock = null; return; }
   if ((lock && !lock.released) || !navigator.wakeLock) return;
@@ -202,27 +197,57 @@ async function awake() {
 }
 function idle() {
   clearTimeout(nap); $("full").classList.remove("zz"); awake(); weather();
-  nap = setTimeout(() => { if (listening() && !$("sheet").open) { $("full").classList.add("zz"); weather(); } else if (up()) idle(); }, 20000);
+  nap = setTimeout(() => { if (listening()) { showNow(); $("full").classList.add("zz"); weather(); } }, 20000);
 }
 for (const k of ["pointerdown", "keydown"]) addEventListener(k, () => { if (!$("full").classList.contains("zz")) idle(); }, true);
 addEventListener("resize", weather); $("wake").onclick = idle;
-document.addEventListener("visibilitychange", () => { idle(); if (!visible()) return; const r = retry; retry = null; if (r) { $("sheet").close(); r().then((ok) => ok && openPlayer(true)); } else poll(100); });
+document.addEventListener("visibilitychange", () => { idle(); if (!visible()) return; const r = retry; retry = null; if (r) { if (menu.title() === "Spotify n'est pas prêt") menu.back(); r().then((ok) => ok && menu.hide()); } else poll(100); });
 
-/* --- écrans --- */
-function screen() {
-  const id = !!load("client"), on = !!load("refresh");
-  $("setup").hidden = on; $("step1").hidden = id; $("step2").hidden = !id; $("home").hidden = !on; $("back").hidden = !open; if (!on) { $("mini").hidden = true; $("list").replaceChildren(); }
-  $("name").textContent = open ? open.name : "Mes playlists"; $("count").textContent = ""; $("main").hidden = $("sh1").hidden = !open;
+/* --- écrans du baladeur --- */
+const menu = createMenu($("menu"), { still: () => calm.matches, changed: () => icons() });
+const redraw = () => menu.draw(), go = (make, sel) => () => menu.open(make, sel);
+const tell = (t, text) => menu.open(() => ({ title: t, items: [{ t: "Retour", fn: () => menu.back() }], note: text }));
+const home = () => !load("refresh") ? link() : { title: "Menu", items: [
+  ...(S ? [{ t: "En lecture", sub: S.title, more: true, fn: showNow }] : []),
+  { t: "Playlists", sub: String(lists.length || ""), more: true, fn: () => { loadLists(); menu.open(playlists); } },
+  { t: "Titres likés", more: true, fn: () => { liked ||= { liked: true, name: "Titres likés" }; loadRows(liked); menu.open(songs(liked)); } },
+  { t: "Ambiance", sub: amb ? MODES[amb] : "", more: true, fn: () => menu.open(moods, Object.keys(MODES).indexOf(amb)) },
+  { t: "Modèle", sub: model, more: true, fn: () => menu.open(models(), Object.keys(MODELS).indexOf(model)) },
+  ...(skin.tint ? [{ t: "Couleur", sub: color, more: true, fn: () => menu.open(paints(), Object.keys(COLORS).indexOf(color)) }] : []),
+  { t: "Réglages", more: true, fn: go(settings) }] };
+let copied = false;
+const link = () => load("client") ? { title: "Connexion", note: "Il faut Spotify Premium pour piloter la lecture.", items: [{ t: "Se connecter à Spotify", fn: login }, { t: "Changer de Client ID", fn: () => { save("client", null); redraw(); } }] }
+  : { title: "Connexion", note: `Sur le site : crée une app, coche Web API et mets l'adresse copiée dans Redirect URI. Puis copie le Client ID.`, items: [
+    { t: copied ? "1. Adresse copiée" : "1. Copier l'adresse", on: copied, fn: async () => { try { await navigator.clipboard.writeText(HERE); copied = true; redraw(); } catch { tell("Adresse", HERE); } } },
+    { t: "2. Ouvrir le site", more: true, fn: () => { open("https://developer.spotify.com/dashboard", "_blank", "noopener"); } },
+    { t: "3. Coller le Client ID", fn: async () => { let v = ""; try { v = (await navigator.clipboard.readText()).trim(); } catch { return tell("Collage refusé", "Recommence, puis touche « Coller » dans la bulle d'iOS."); } if (!/^[0-9a-f]{32}$/i.test(v)) return tell("Client ID invalide", "Il fait 32 caractères : des chiffres et des lettres de a à f. Ne copie pas le Client Secret."); save("client", v); redraw(); } }] };
+const playlists = () => ({ title: "Playlists", note: loading ? "Chargement…" : listErr || (lists.length ? "" : "Aucune playlist."), items: lists.length ? lists.map((l) => ({ t: l.name, img: pic(l.images, 60), sub: String((l.items || l.tracks)?.total ?? ""), mark: playing === l, more: playing !== l, fn: () => { loadRows(l); menu.open(songs(l)); } })) : [{ t: loading ? "Un instant" : "Réessayer", fn: () => loadLists() }] });
+const songs = (l) => () => ({ title: l.name, note: l.note || (l.busy && !l.rows?.length ? "Chargement…" : ""), items: [{ t: "Tout lire", fn: () => start(l) }, ...(l.rows || []).map((x, k) => ({ t: x.name, img: x.img, sub: x.by, mark: x.uri === S?.uri, fn: () => (x.uri === S?.uri && playing === l ? showNow() : start(l, k)) }))] });
+const moods = () => ({ title: "Ambiance", items: Object.entries(MODES).map(([k, n]) => ({ t: n, on: k === amb, fn: () => { amb = k; save("amb", k); weather(); redraw(); } })) });
+const models = () => {
+  for (const n in MODELS) { const l = look(n, "#fff"); for (const u of [l.tex, ...l.ring]) new Image().src = u; }
+  const make = () => ({ title: "Modèle", live: (it) => { model = it.t; paint(); }, items: Object.keys(MODELS).map((n) => ({ t: n, on: n === (localStorage.getItem("model") || "Studio"), fn: () => { localStorage.setItem("model", n); kept(); paint(); if (skin.tint) menu.open(paints(), Object.keys(COLORS).indexOf(color)); else redraw(); } })) });
+  make.leave = () => { kept(); paint(); }; return make;
+};
+const paints = () => {
+  const make = () => ({ title: "Couleur", live: (it) => { color = it.t; paint(); }, items: Object.entries(COLORS).filter(([n]) => n !== "Perso").map(([n, c]) => ({ t: n, dot: c, on: n === (localStorage.getItem("color") || "Noir"), fn: () => { localStorage.setItem("color", n); kept(); paint(); redraw(); } })) });
+  make.leave = () => { kept(); paint(); }; return make;
+};
+const settings = () => ({ title: "Réglages", items: [
+  { t: "Lecture aléatoire", on: !!S?.shuffle, fn: () => { mix(); redraw(); } },
+  { t: "Mode veille", on: rest, fn: () => { rest = !rest; save("rest", rest ? "1" : "0"); idle(); redraw(); } },
+  { t: "Masquer la batterie", on: cap, fn: () => { cap = !cap; localStorage.setItem("cap", cap ? "1" : "0"); paint(); redraw(); } },
+  { t: "Ouvrir Spotify", more: true, fn: () => { location.href = S?.link || "https://open.spotify.com"; } },
+  { t: "Se déconnecter", more: true, fn: () => menu.open(() => ({ title: "Se déconnecter ?", items: [{ t: "Annuler", fn: () => menu.back() }, { t: "Se déconnecter", fn: () => logout() }] })) },
+  { t: "À propos", more: true, fn: () => tell(`Version ${VERSION}`, "Titres, pochettes et lecture fournis par Spotify.") }] });
+const quick = () => ({ title: "Raccourcis", items: [...(S ? [{ t: S.playing ? "Pause" : "Lecture", fn: () => { toggle(); redraw(); } }, { t: "Aléatoire", on: S.shuffle, fn: () => { mix(); redraw(); } }, { t: "En lecture", more: true, fn: () => { menu.back(); showNow(); } }, { t: "Ouvrir dans Spotify", more: true, fn: () => { location.href = S.link; } }] : []), { t: "Fermer", fn: () => menu.back() }] });
+
+kept(); paint(); menu.open(home); lcd(); icons(); idle();
+if (!calm.matches) $("sheen").animate([{ transform: "translateX(-110%)" }, { transform: "translateX(110%)" }], { duration: 1300, delay: 250, easing: "ease-in-out" });
+const err = await comeBack(); redraw(); lcd(); if (err) tell("Connexion", err);
+if (load("refresh")) { loadLists(); poll(50); }
+if ("serviceWorker" in navigator) {
+  const had = navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (had) location.reload(); });
+  navigator.serviceWorker.register("/sw.js").then((g) => document.addEventListener("visibilitychange", () => { if (visible()) g?.update()?.catch(() => {}); }));
 }
-$("uri").textContent = HERE;
-$("copy").onclick = async () => { try { await navigator.clipboard.writeText(HERE); $("copy").textContent = "Copié"; } catch { getSelection().selectAllChildren($("uri")); } };
-$("idf").onsubmit = (e) => { e.preventDefault(); const v = $("cid").value.trim(); if (!/^[0-9a-f]{32}$/i.test(v)) return say("Le Client ID fait 32 caractères (chiffres et lettres de a à f).", true); save("client", v); say(""); screen(); };
-$("login").onclick = login; $("redo").onclick = () => { save("client", null); say(""); screen(); };
-$("back").onclick = () => { say(""); showLists(); }; $("main").innerHTML = svg(PLAY, 26); $("main").onclick = () => open && start(open);
-all(".pp").forEach((b) => (b.onclick = toggle)); all(".sh").forEach((b) => (b.onclick = mix)); $("next").onclick = () => skip(1); $("prev").onclick = () => skip(-1);
-$("open").onclick = () => openPlayer(); $("close").onclick = () => { $("full").classList.remove("up"); idle(); }; $("site").onclick = spotifyLink;
-
-paint(); icons(); weather();
-const err = await comeBack(); screen(); if (err) say(err, true);
-if (load("refresh")) { showLists(); poll(50); }
-navigator.serviceWorker?.register("/sw.js");
