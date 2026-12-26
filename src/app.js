@@ -347,7 +347,7 @@ function render() {
 $("main").onclick = toggleView; all(".sh").forEach((b) => (b.onclick = setShuffle)); $("lm").onclick = () => listMenu(listOf(view));
 $("sheet").onclick = (e) => { if (e.target === $("sheet")) $("sheet").close(); }; all(".pp").forEach((b) => (b.onclick = toggle));
 $("next").onclick = next; $("prev").onclick = prev;
-$("open").onclick = () => openPlayer; $("close").onclick = () => $("full").classList.remove("up");
+$("open").onclick = () => openPlayer(); $("close").onclick = () => $("full").classList.remove("up");
 
 tracks = (await req(db.transaction("t").objectStore("t").getAll())).sort((x, y) => x.added - y.added).map(hydrate);
 lists = (await req(db.transaction("p").objectStore("p").getAll())).sort((x, y) => x.added - y.added);
