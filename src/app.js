@@ -12,7 +12,18 @@ const req = (r) => new Promise((ok, ko) => { r.onsuccess = () => ok(r.result); r
 const db = await (() => { const r = indexedDB.open("bande-son", 2); r.onupgradeneeded = (e) => { if (e.oldVersion < 1) r.result.createObjectStore("t", { keyPath: "id" }); if (e.oldVersion < 2) r.result.createObjectStore("p", { keyPath: "id" }); }; return req(r); })();
 const write = (fn) => new Promise((ok, ko) => { const tx = db.transaction(["t", "p"], "readwrite"); fn(tx.objectStore("t"), tx.objectStore("p")); tx.oncomplete = ok; tx.onerror = tx.onabort = () => ko(tx.error || new Error("stockage plein")); });
 // Les URL sont créées à l'avance : écran verrouillé, iOS exige un enchaînement synchrone.
-const hydrate = (t) => ({ id: t.id, title: t.title, author: t.author, added: t.added, audio: t.audio, src: URL.createObjectURL(t.audio), img: t.cover ? URL.createObjectURL(t.cover) : ICON });
+// Pochette dessinée, propre à chaque son, quand TikTok n'en fournit pas.
+function draw(id) {
+  let h = 7; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const rnd = () => { h = (h + 0x6d2b79f5) >>> 0; let v = Math.imul(h ^ (h >>> 15), h | 1); v ^= v + Math.imul(v ^ (v >>> 7), v | 61); return ((v ^ (v >>> 14)) >>> 0) / 2 ** 32; };
+  const pal = [["#e8622a", "#f3d9a4", "#2f4a45"], ["#24483e", "#f0b23e", "#f5e6c8"], ["#8c2f39", "#f2c57c", "#2b2d42"], ["#2d5d7b", "#f5dfb3", "#d9552b"], ["#d99b2b", "#5a2a1b", "#f7ecd4"]][Math.floor(rnd() * 5)];
+  const y = 90 + rnd() * 60, x = 90 + rnd() * 120, k = Math.floor(rnd() * 3);
+  const shape = k === 0 ? [5, 4, 3, 2, 1].map((n) => `<circle cx="${x}" cy="300" r="${n * 48}" fill="${pal[n % 3]}"/>`).join("")
+    : k === 1 ? [0, 1, 2, 3, 4].map((n) => `<rect x="${n * 60}" y="${rnd() * 220}" width="60" height="300" fill="${pal[1 + (n % 2)]}"/>`).join("")
+    : `<circle cx="${x}" cy="${y}" r="62" fill="${pal[1]}"/>` + [0, 1, 2, 3].map((n) => `<rect y="${190 + n * 30}" width="300" height="${14 + n * 3}" fill="${pal[2]}"/>`).join("");
+  return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="${pal[0]}"/>${shape}</svg>`);
+}
+const hydrate = (t) => ({ id: t.id, title: t.title, author: t.author, added: t.added, audio: t.audio, src: URL.createObjectURL(t.audio), ...(t.cover ? { img: URL.createObjectURL(t.cover) } : { img: draw(t.id), art: ICON }) });
 
 /* --- playlists --- (view / from : id de playlist, ou null pour « Tous les sons ») */
 const listOf = (id) => lists.find((l) => l.id === id);
@@ -106,7 +117,7 @@ function sync() {
 try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
 function meta() {
   const t = byId(cur); if (!t || !("mediaSession" in navigator)) return;
-  navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.author, album: listOf(from)?.name || "Bande-son", artwork: [{ src: t.img }] });
+  navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.author, album: listOf(from)?.name || "Bande-son", artwork: [{ src: t.art || t.img }] });
 }
 function position() {
   try { if (a.duration > 0 && isFinite(a.duration)) navigator.mediaSession.setPositionState({ duration: a.duration, playbackRate: 1, position: Math.min(a.currentTime, a.duration) }); } catch {}
@@ -183,6 +194,7 @@ function cross() {
 }
 function start(list, id) { from = list; order(id); play(id || queue[0]); }
 function step(d) {
+  dir = d;
   if (!queue.length) return;
   play(d > 0 ? ahead() : queue[(queue.indexOf(cur) - 1 + queue.length) % queue.length]);
 }
@@ -220,14 +232,38 @@ $("seek").onchange = () => { if (a.duration) a.currentTime = ($("seek").value / 
 /* --- affichage --- */
 function icons() {
   const p = playing() ? PAUSE : PLAY, l = playing() ? "Pause" : "Lecture";
+  $("full").classList.toggle("on", playing());
   const here = playing() && from === view;
   $("main").innerHTML = svg(here ? PAUSE : PLAY, 26); $("main").ariaLabel = here ? "Pause" : "Lecture";
   all(".sh").forEach((b) => { b.classList.toggle("on", shuffle); b.setAttribute("aria-pressed", shuffle); });
   all(".pp").forEach((b) => { b.innerHTML = svg(p, 30); b.ariaLabel = l; });
 }
+/* --- baladeur --- */
+let dir = 1, onDisc = null, roll = null;
+const calm = matchMedia("(prefers-reduced-motion:reduce)");
+function swap(t) { // l'ancien disque sort d'un côté, le nouveau entre de l'autre
+  const d = $("disc"), old = onDisc && $("full").classList.contains("up") && !calm.matches ? d.cloneNode(true) : null;
+  $("win").querySelectorAll(".ghost").forEach((g) => g.remove());
+  d.getAnimations().forEach((x) => x.cancel());
+  d.querySelectorAll("img").forEach((i) => (i.src = t.img));
+  onDisc = t.id;
+  if (old) {
+    old.removeAttribute("id"); old.classList.add("ghost"); $("win").append(old);
+    const o = { duration: 520, easing: "cubic-bezier(.3,.8,.3,1)" }, off = (n) => `translateX(${n * 165}%) rotate(${n * 14}deg)`;
+    old.animate([{ transform: "none" }, { transform: off(-dir) }], { ...o, fill: "forwards" }).finished.then(() => old.remove(), () => old.remove());
+    d.animate([{ transform: off(dir) }, { transform: "none" }], o);
+  }
+  dir = 1;
+}
+function marquee() {
+  const m = $("mt"); roll?.cancel(); roll = null;
+  const over = m.scrollWidth - m.parentElement.clientWidth;
+  if (over > 0 && !calm.matches) roll = m.animate([{ transform: "none" }, { transform: "none", offset: 0.15 }, { transform: `translateX(${-over}px)`, offset: 0.85 }, { transform: `translateX(${-over}px)` }], { duration: 3000 + over * 40, iterations: Infinity, direction: "alternate" });
+}
 function now() {
   const t = byId(cur); $("mini").hidden = !t; if (!t) return $("full").classList.remove("up");
   all(".c").forEach((e) => (e.src = t.img)); all(".ti").forEach((e) => (e.textContent = t.title)); all(".au").forEach((e) => (e.textContent = t.author));
+  if (onDisc !== t.id) { swap(t); $("mt").textContent = t.title; marquee(); }
 }
 async function del(t) {
   if (!confirm(`Supprimer « ${t.title.slice(0, 60)} » de l'iPhone ?`)) return;
@@ -284,7 +320,7 @@ function render() {
 $("main").onclick = toggleView; all(".sh").forEach((b) => (b.onclick = setShuffle)); $("lm").onclick = () => listMenu(listOf(view));
 $("sheet").onclick = (e) => { if (e.target === $("sheet")) $("sheet").close(); }; all(".pp").forEach((b) => (b.onclick = toggle));
 $("next").onclick = next; $("prev").onclick = prev;
-$("open").onclick = () => $("full").classList.add("up"); $("close").onclick = () => $("full").classList.remove("up");
+$("open").onclick = () => { $("full").classList.add("up"); marquee(); }; $("close").onclick = () => $("full").classList.remove("up");
 
 tracks = (await req(db.transaction("t").objectStore("t").getAll())).sort((x, y) => x.added - y.added).map(hydrate);
 lists = (await req(db.transaction("p").objectStore("p").getAll())).sort((x, y) => x.added - y.added);

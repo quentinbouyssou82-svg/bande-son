@@ -1,4 +1,4 @@
-const C = "bande-son-4", FILES = ["/", "/app.js", "/manifest.webmanifest", "/icon-180.png", "/icon-512.png"];
+const C = "bande-son-5", FILES = ["/", "/app.js", "/manifest.webmanifest", "/icon-180.png", "/icon-512.png"];
 self.oninstall = (e) => e.waitUntil(caches.open(C).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 self.onactivate = (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== C).map((x) => caches.delete(x)))).then(() => self.clients.claim()));
 self.onfetch = (e) => {

@@ -34,22 +34,41 @@ li.on b{color:#1ed760}
 .mini .open{flex:1;min-width:0;display:flex;align-items:center;gap:10px;text-align:left}.mini img{width:44px;height:44px}
 .mini .pp{width:48px;height:48px;display:grid;place-items:center}
 .mini i{position:absolute;left:8px;right:8px;bottom:0;height:2px;background:#ffffff40}.mini i:after{content:"";display:block;height:2px;background:#fff;width:var(--p,0%)}
-.full{position:fixed;inset:0;background:linear-gradient(#24704a,#121212 75%);padding:calc(env(safe-area-inset-top) + 12px) 24px calc(env(safe-area-inset-bottom) + 32px);display:flex;flex-direction:column;transform:translateY(100%);visibility:hidden;transition:transform .28s ease,visibility .28s}
+.full{position:fixed;inset:0;background:#1b1410;padding:calc(env(safe-area-inset-top) + 6px) 10px calc(env(safe-area-inset-bottom) + 6px);transform:translateY(100%);visibility:hidden;transition:transform .4s cubic-bezier(.2,.8,.2,1),visibility .4s}
 .full.up{transform:none;visibility:visible}
-@media(prefers-reduced-motion:reduce){.full{transition:none}}
-.full .close{width:48px;height:48px;margin-left:-12px;display:grid;place-items:center}
-.art{flex:1;min-height:0;display:grid;place-items:center;padding:16px 0}
-.art img{width:min(100%,46dvh);aspect-ratio:1;object-fit:cover;border-radius:8px;background:#282828;box-shadow:0 16px 48px #0008}
-.full .x{flex:none}.full .x b{font-size:22px;font-weight:700}.full .x span{font-size:16px}
-input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:32px;background:none;margin:12px 0 0}
-input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,#fff var(--p,0%),#ffffff4d var(--p,0%))}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#fff;margin-top:-5px}
-.times{display:flex;justify-content:space-between;font-size:12px;color:#ffffffb3;font-variant-numeric:tabular-nums}
-.ctl{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
-.ctl .s{width:56px;height:56px;display:grid;place-items:center}.ctl .pp{width:68px;height:68px;border-radius:50%;background:#fff;color:#000;display:grid;place-items:center}
+.dev{height:100%;display:flex;flex-direction:column;gap:14px;padding:10px 18px 24px;border-radius:30px;color:#3a2a1e;background:linear-gradient(100deg,#fff4 0,#fff0 30%),linear-gradient(#ecdcbc,#d9c29a);box-shadow:inset 0 2px 1px #fff9,inset 0 -5px 8px #8a6a3c66,0 0 0 2px #7a5a34}
+.top{display:flex;align-items:center;gap:12px}.top button{width:48px;height:48px;display:grid;place-items:center;flex:none;color:#5b4431}
+.grille{flex:1;height:22px;background:radial-gradient(circle,#4a3524 1.700px,#0000 2.200px) 0 0/9px 7.300px round}
+.dev .sh.on{color:#b8400f}.dev .sh.on:after{background:#ff5a1f;box-shadow:0 0 8px 2px #ff5a1f99;width:6px;height:6px;bottom:3px}
+.win{flex:1;min-height:0;position:relative;overflow:hidden;border-radius:16px;background:radial-gradient(circle at 50% 35%,#5a3522,#22130c 75%);box-shadow:inset 0 5px 16px #000c,0 1px 0 #fff9;--s:min(60vw,34dvh)}
+.disc{position:absolute;left:calc(50% - var(--s)*.68);top:calc(50% - var(--s)/2);width:var(--s);height:var(--s)}
+.sleeve{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:4px;background:#2a1a12;box-shadow:4px 6px 18px #000a}
+.rec{position:absolute;inset:3%;border-radius:50%;transform:translateX(4%);transition:transform .7s cubic-bezier(.3,.9,.3,1)}
+.on .rec{transform:translateX(42%)}
+.spin{position:absolute;inset:0;border-radius:50%;display:grid;place-items:center;background:repeating-radial-gradient(circle,#0c0c0c 0 2px,#1d1d1d 2px 4px);animation:spin 3s linear infinite paused}.on .spin{animation-play-state:running}
+.spin img{width:36%;height:36%;border-radius:50%;object-fit:cover}
+.rec:before,.rec:after{content:"";position:absolute;border-radius:50%;z-index:1}
+.rec:before{inset:0;background:conic-gradient(#fff0 10%,#fff3 16%,#fff0 23%,#fff0 60%,#fff3 66%,#fff0 73%);-webkit-mask:radial-gradient(circle closest-side,#0000 37%,#000 38%);mask:radial-gradient(circle closest-side,#0000 37%,#000 38%)}
+.rec:after{inset:48.200%;background:#d9c29a}
+@keyframes spin{to{transform:rotate(1turn)}}
+.lcd{border-radius:10px;padding:10px 14px;background:#24170c;color:#ffb347;box-shadow:inset 0 3px 8px #000,0 1px 0 #fff9;font-family:ui-monospace,Menlo,monospace;text-shadow:0 0 8px #ff8c1a80}
+.mq{overflow:hidden;white-space:nowrap}.mq b{display:inline-block;font-size:18px;font-weight:600}
+.lcd .au{display:block;font-size:14px;color:#e09a45;min-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dial{border-radius:10px;padding:4px 12px 6px;background:#f8efd8;box-shadow:inset 0 2px 5px #7a5a3480,0 1px 0 #fff9}
+.dial input{-webkit-appearance:none;appearance:none;width:100%;display:block;height:44px;margin:0;background:linear-gradient(#5b4431,#5b4431) 14px 50%/calc(100% - 28px) 1px no-repeat,repeating-linear-gradient(90deg,#5b4431 0 1.500px,#0000 1.500px 5%) 14px 50%/calc(100% - 28px) 16px no-repeat}
+.dial input::-webkit-slider-runnable-track{height:44px;background:none}
+.dial input::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:44px;margin:0;border-radius:0;background:linear-gradient(#d9430e,#d9430e) center/3px 100% no-repeat}
+.dial .times{color:#5b4431;font-size:13px;font-weight:600}
+.times{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.keys{display:grid;grid-template-columns:1fr 1.350fr 1fr;gap:6px;padding:6px 6px 12px;border-radius:14px;background:#2b1c12;box-shadow:inset 0 3px 8px #000}
+.keys button{height:76px;display:grid;place-items:center;border-radius:8px;color:#3a2a1e;background:linear-gradient(#fdf6e4,#d8c6a2);box-shadow:inset 0 2px 0 #fff,0 7px 0 #9a8257,0 9px 8px #000a;transition:transform .09s,box-shadow .09s}
+.keys .pp{color:#fff;background:linear-gradient(#e8622a,#bd3d0c);box-shadow:inset 0 2px 0 #ffb08a,0 7px 0 #7c2706,0 9px 8px #000a}
+.on .keys .pp{transform:translateY(4px);box-shadow:inset 0 2px 0 #ffb08a,0 3px 0 #7c2706,0 4px 5px #000a}
+.keys button:active,.on .keys .pp:active{transform:translateY(7px);box-shadow:inset 0 2px 4px #0005,0 0 0 #0000}
+@media(prefers-reduced-motion:reduce){.full,.rec{transition:none}.spin{animation:none}}
 .hx{flex:1;min-width:0}h1{overflow-wrap:anywhere}
 .sub{display:flex;align-items:center;gap:12px;min-height:32px;margin:0}#lm{color:#fff;font-weight:600;min-height:44px;margin:-6px 0;padding:0 8px}
-.sh{width:48px;height:56px;display:grid;place-items:center;color:#b3b3b3;flex:none;position:relative}.sh.on{color:#1ed760}.sh.on:after{content:"";position:absolute;bottom:8px;width:4px;height:4px;border-radius:50%;background:#1ed760}.sp{width:48px}
+.sh{width:48px;height:56px;display:grid;place-items:center;color:#b3b3b3;flex:none;position:relative}.sh.on{color:#1ed760}.sh.on:after{content:"";position:absolute;bottom:8px;width:4px;height:4px;border-radius:50%;background:#1ed760}
 #chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 24px;padding:0 16px}#chips::-webkit-scrollbar{display:none}
 #chips button{flex:none;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;height:40px;border-radius:20px;padding:0 16px;font-size:14px;background:#ffffff1f}#chips .on{background:#1ed760;color:#000}
 dialog{margin:auto 0 0;width:100%;max-width:none;max-height:75dvh;overflow:auto;border:0;border-radius:12px 12px 0 0;background:#282828;color:#fff;padding:20px 20px calc(env(safe-area-inset-bottom) + 16px)}dialog::backdrop{background:#000a}
@@ -65,10 +84,13 @@ dialog{margin:auto 0 0;width:100%;max-width:none;max-height:75dvh;overflow:auto;
 <ul id="list"></ul>
 <div class="empty" id="empty" hidden>Dans TikTok : Partager, puis Copier le lien.<br>Reviens ici et touche Coller.</div>
 <div class="mini" id="mini" hidden><button class="open" id="open" aria-label="Ouvrir le lecteur"><img alt="" class="c"><span class="x"><b class="ti"></b><span class="au"></span></span></button><button class="pp" aria-label="Lecture"></button><i id="bar"></i></div>
-<div class="full" id="full"><button class="close" id="close" aria-label="Fermer"><svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 16 4 8l1.5-1.5L12 13l6.500-6.500L20 8z"/></svg></button>
-<div class="art"><img alt="" class="c"></div><div class="x"><b class="ti"></b><span class="au"></span></div>
-<input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position"><div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
-<div class="ctl"><button class="sh" aria-label="Lecture aléatoire"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M16 3l5 4-5 4V8h-1.500c-1.300 0-2.500.6-3.300 1.700l-3.900 5.400A6 6 0 0 1 2.500 17.500H2v-2h.5c1.300 0 2.500-.6 3.200-1.600l3.900-5.400A6 6 0 0 1 14.500 6H16zM2 6h.5a6 6 0 0 1 4.400 1.900L5.600 9.600A4 4 0 0 0 2.500 8H2zm8.100 9.300 1.200-1.700c.8 1.200 1.900 1.900 3.200 1.900H16v-3l5 4-5 4v-3h-1.500a6 6 0 0 1-4.400-2.200z"/></svg></button><button class="s" id="prev" aria-label="Précédent"><svg width="32" height="32" viewBox="0 0 24 24"><path d="M5 4h2.500v7L19 4v16L7.500 13v7H5z"/></svg></button><button class="pp" aria-label="Lecture"></button><button class="s" id="next" aria-label="Suivant"><svg width="32" height="32" viewBox="0 0 24 24"><path d="M19 4h-2.500v7L5 4v16l11.500-7v7H19z"/></svg></button><span class="sp"></span></div></div>
+<div class="full" id="full"><div class="dev">
+<div class="top"><button id="close" aria-label="Fermer"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 16 4 8l1.500-1.500L12 13l6.500-6.500L20 8z"/></svg></button><span class="grille" aria-hidden="true"></span><button class="sh" aria-label="Lecture aléatoire"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M16 3l5 4-5 4V8h-1.500c-1.300 0-2.500.6-3.300 1.700l-3.900 5.400A6 6 0 0 1 2.500 17.500H2v-2h.5c1.300 0 2.500-.6 3.200-1.600l3.900-5.400A6 6 0 0 1 14.500 6H16zM2 6h.5a6 6 0 0 1 4.400 1.900L5.600 9.600A4 4 0 0 0 2.500 8H2zm8.100 9.300 1.200-1.700c.8 1.200 1.900 1.900 3.200 1.900H16v-3l5 4-5 4v-3h-1.500a6 6 0 0 1-4.400-2.200z"/></svg></button></div>
+<div class="win" id="win" aria-hidden="true"><div class="disc" id="disc"><div class="rec"><div class="spin"><img alt=""></div></div><img class="sleeve" alt=""></div></div>
+<div class="lcd"><div class="mq"><b id="mt"></b></div><span class="au"></span></div>
+<div class="dial"><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position"><div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div></div>
+<div class="keys"><button id="prev" aria-label="Précédent"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M5 4h2.500v7L19 4v16L7.500 13v7H5z"/></svg></button><button class="pp" aria-label="Lecture"></button><button id="next" aria-label="Suivant"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M19 4h-2.500v7L5 4v16l11.500-7v7H19z"/></svg></button></div>
+</div></div>
 <dialog id="sheet" aria-labelledby="shT"><p id="shT"></p><div id="shL"></div></dialog>
 <audio id="a" preload="auto"></audio><audio id="b" preload="auto"></audio>
 <script type="module" src="/app.js"></script></body></html>
