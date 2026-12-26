@@ -2,6 +2,11 @@
   "name": "bande-son",
   "private": true,
   "type": "module",
-  "scripts": { "bundle": "esbuild src/app.js --bundle --format=esm --minify --target=safari16 --outfile=public/app.js" },
-  "devDependencies": { "esbuild": "0.28.2", "mediabunny": "1.66.8" }
+  "scripts": {
+    "bundle": "node tools/spotify.mjs && esbuild src/app.js src/spotify.js --bundle --format=esm --minify --target=safari16 --outdir=public"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "mediabunny": "1.66.8"
+  }
 }

@@ -2,6 +2,7 @@ import { Input, Output, Conversion, ALL_FORMATS, BlobSource, BufferTarget, Mp4Ou
 import { level, envAt } from "./level.js";
 import { tap, tick as notch, crackle } from "./sfx.js";
 import { portrait } from "./portrait.js";
+import { COLORS } from "./skin.js";
 import { MODES, noise, scene } from "./ambience.js";
 const $ = (id) => document.getElementById(id), all = (s) => document.querySelectorAll(s);
 const els = [$("a"), $("b")], ICON = "/icon-512.png";
@@ -119,7 +120,7 @@ function sync() {
 // iOS : déclare une vraie lecture audio (écran verrouillé, bouton silencieux).
 try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
 // Image du bloc de lecture d'iOS : le lecteur, dans sa couleur, avec la pochette du son.
-const VERSION = 14, arts = new Map();
+const VERSION = 15, arts = new Map();
 let artState = "aucun son lancé", metaKey = "";
 async function hosted(k, blob) { // adresse https servie par le service worker : le format le mieux accepté par iOS
   const url = `/art/${encodeURIComponent(k)}.jpg`, c = await caches.open("bande-son-art");
@@ -351,10 +352,6 @@ function sheet(title, build, note = "") {
   };
   $("shN").textContent = note; draw(); $("sheet").showModal();
 }
-const COLORS = { Noir: "#3b3c41", Graphite: "#7d8088", Gris: "#e4e7ec", Champagne: "#f0e2c8", Or: "#e3b75c",
-  Cuivre: "#cf7d52", Orange: "#ee7a35", Rouge: "#c04a42", Bordeaux: "#7c2a3c", Rose: "#f0a3b8",
-  Violet: "#8b6cc4", Lavande: "#c3b5ea", Nuit: "#2f4270", Bleu: "#5f8cc4", Ciel: "#a5d3ee",
-  Turquoise: "#48b3ab", Menthe: "#b2e2c6", Vert: "#4d8a5e", Noyer: "#7b4a2a", Perso: localStorage.getItem("custom") || "#ff5fa2" };
 const texture = () => (color === "Noyer" ? "/wood.webp" : "/plate.webp"), tint = () => (color === "Noyer" ? "#ffffff" : COLORS[color]);
 let color = COLORS[localStorage.getItem("color")] ? localStorage.getItem("color") : "Noir";
 const paint = () => { const f = $("full").style; f.setProperty("--body", tint()); f.setProperty("--dot", COLORS[color]); f.setProperty("--tex", `url(${texture()})`); };
