@@ -119,7 +119,7 @@ function sync() {
 // iOS : déclare une vraie lecture audio (écran verrouillé, bouton silencieux).
 try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
 // Image du bloc de lecture d'iOS : le lecteur, dans sa couleur, avec la pochette du son.
-const VERSION = 12, arts = new Map();
+const VERSION = 13, arts = new Map();
 let artState = "aucun son lancé", metaKey = "";
 async function hosted(k, blob) { // adresse https servie par le service worker : le format le mieux accepté par iOS
   const url = `/art/${encodeURIComponent(k)}.jpg`, c = await caches.open("bande-son-art");
@@ -130,7 +130,7 @@ async function hosted(k, blob) { // adresse https servie par le service worker :
 }
 const inline = (blob) => new Promise((ok, ko) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = ko; f.readAsDataURL(blob); });
 async function art(id) {
-  const t = byId(id), k = `${id}-${color}-${VERSION}`; if (!t || arts.has(k)) return;
+  const t = byId(id), k = `${id}-${color}${COLORS[color]}-${VERSION}`; if (!t || arts.has(k)) return;
   arts.set(k, null); if (arts.size > 6) arts.delete(arts.keys().next().value);
   try {
     const blob = await portrait(t.img, tint(), texture());
@@ -141,7 +141,7 @@ async function art(id) {
 }
 function meta() {
   const t = byId(cur); if (!t || !("mediaSession" in navigator)) return;
-  const k = `${cur}-${color}-${VERSION}`; if (!arts.has(k)) art(cur);
+  const k = `${cur}-${color}${COLORS[color]}-${VERSION}`; if (!arts.has(k)) art(cur);
   const u = arts.get(k), key = [k, u, from].join("|");
   if (key === metaKey && navigator.mediaSession.metadata) return; // Safari recharge l'image à chaque affectation
   metaKey = key;
@@ -343,21 +343,27 @@ function sheet(title, build, note = "") {
     $("shT").textContent = title;
     $("shL").replaceChildren(...build().map(([text, fn, on, swatch]) => {
       const b = document.createElement("button"), l = document.createElement("span"); l.textContent = text; b.append(l);
-      if (swatch) { const i = document.createElement("i"); i.className = "sw"; i.style.background = swatch; b.prepend(i); }
-      if (on !== undefined) { b.className = on ? "ck on" : "ck"; b.setAttribute("aria-pressed", on); }
+      if (swatch) { const i = document.createElement("i"); i.className = "sw"; i.style.background = swatch; b.prepend(i); b.classList.add("cl"); }
+      if (on !== undefined) { b.classList.add("ck"); if (on) b.classList.add("on"); b.setAttribute("aria-pressed", on); }
       b.onclick = async () => { if ((await fn()) === true) draw(); else $("sheet").close(); };
       return b;
     }));
   };
   $("shN").textContent = note; draw(); $("sheet").showModal();
 }
-const COLORS = { Noir: "#3b3c41", Gris: "#e4e7ec", Bleu: "#5f8cc4", Rouge: "#c04a42", Champagne: "#f0e2c8", Noyer: "#7b4a2a" };
+const COLORS = { Noir: "#3b3c41", Graphite: "#7d8088", Gris: "#e4e7ec", Champagne: "#f0e2c8", Or: "#e3b75c",
+  Cuivre: "#cf7d52", Orange: "#ee7a35", Rouge: "#c04a42", Bordeaux: "#7c2a3c", Rose: "#f0a3b8",
+  Violet: "#8b6cc4", Lavande: "#c3b5ea", Nuit: "#2f4270", Bleu: "#5f8cc4", Ciel: "#a5d3ee",
+  Turquoise: "#48b3ab", Menthe: "#b2e2c6", Vert: "#4d8a5e", Noyer: "#7b4a2a", Perso: localStorage.getItem("custom") || "#ff5fa2" };
 const texture = () => (color === "Noyer" ? "/wood.webp" : "/plate.webp"), tint = () => (color === "Noyer" ? "#ffffff" : COLORS[color]);
 let color = COLORS[localStorage.getItem("color")] ? localStorage.getItem("color") : "Noir";
 const paint = () => { const f = $("full").style; f.setProperty("--body", tint()); f.setProperty("--dot", COLORS[color]); f.setProperty("--tex", `url(${texture()})`); };
-$("color").onclick = () => sheet("Réglages du lecteur", () => Object.entries(COLORS).map(([n, c]) => [n, () => { color = n; localStorage.setItem("color", n); paint(); meta(); }, n === color, c]).concat([
+$("color").onclick = () => sheet("Réglages du lecteur", () => Object.entries(COLORS).map(([n, c]) => [n, () => { if (n === "Perso") { $("sheet").close(); $("pick").click(); } color = n; localStorage.setItem("color", n); paint(); meta(); }, n === color, c]).concat([
   ["Mode veille", () => { rest = !rest; localStorage.setItem("rest", rest ? "1" : "0"); idle(); return true; }, rest],
   ["Clics et craquement vinyle", () => { fx = !fx; localStorage.setItem("fx", fx ? "1" : "0"); if (fx) tap(); refresh(); return true; }, fx]]), `Version ${VERSION} · Écran verrouillé : ${artState}`);
+$("pick").value = COLORS.Perso;
+$("pick").oninput = () => { COLORS.Perso = $("pick").value; localStorage.setItem("custom", COLORS.Perso); paint(); };
+$("pick").onchange = () => meta();
 paint();
 function refresh() { // les sons suivants sont repréparés avec ou sans craquement
   if (!crossing) other().ready = null;
