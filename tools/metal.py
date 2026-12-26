@@ -57,6 +57,19 @@ def plate(w, h, name):
     v = v * (1.05 - .20 * y) + .022 * s + .010 * s2 + .010 * row
     save(v[..., None] * WARM, None, (w, h), name, 74)
 
+def wood(w, h, name):
+    """Façade en noyer verni : veines verticales ondulées, pores et reflet doux."""
+    y, x = np.mgrid[0:h, 0:w].astype("f4"); x /= w; y /= h
+    lf = lambda n, k: np.asarray(Image.fromarray(rng.normal(size=(n, k)).astype("f4")).resize((w, h), Image.BICUBIC))
+    warp = .075 * lf(5, 4) + .018 * lf(16, 7); q = np.hypot((x - .42) * 1.1 + warp, (y - .55) * .16 + .03 * lf(4, 3))
+    ring = .5 + .5 * np.sin(q * 150 + 2.2 * lf(4, 5)); ring = ring ** 1.7
+    fib = norm(smooth(rng.normal(size=(h, w)), 121, 0)); pore = np.clip(norm(smooth(rng.normal(size=(h, w)), 41, 0)) - 1.7, 0, 1)
+    t = np.clip(.25 + .5 * ring + .11 * fib + .10 * lf(6, 5), 0, 1)[..., None]
+    rgb = np.array([.20, .095, .045]) * (1 - t) + np.array([.56, .325, .175]) * t
+    rgb *= (1 - .55 * pore[..., None]); gl = .16 * np.exp(-((x - .24 - .10 * y) / .13) ** 2) + .07 * np.exp(-((x - .86) / .07) ** 2)
+    save(rgb * (1.08 - .2 * y[..., None]) + gl[..., None] * np.array([1, .9, .78]), None, (w, h), name, 80)
+
+wood(780, 1688, "wood")
 turned(2080, .470, .925, -1, STEEL, .016, "ring", 1040)
 knurl(2080, .915, 1., 132, "knurl", 1040)
 turned(720, 0, .985, .55, STEEL, .075, "knob", 300)

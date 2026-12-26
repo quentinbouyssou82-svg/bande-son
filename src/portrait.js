@@ -2,9 +2,9 @@
 // onload plutôt que decode() : decode() peut rester en attente quand la page est masquée
 const load = (src) => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error("image illisible " + src.slice(0, 24))); i.src = src; });
 let metal = null;
-export async function portrait(cover, tint) {
-  metal ||= Promise.all(["/plate.webp", "/ring.webp", "/knurl.webp", "/knob.webp"].map(load)).catch((e) => { metal = null; throw e; });
-  const [[plate, ring, knurl, knob], img] = await Promise.all([metal, load(cover)]);
+export async function portrait(cover, tint, tex) {
+  metal ||= Promise.all(["/ring.webp", "/knurl.webp", "/knob.webp"].map(load)).catch((e) => { metal = null; throw e; });
+  const [[ring, knurl, knob], img, plate] = await Promise.all([metal, load(cover), load(tex)]);
   const c = document.createElement("canvas"); c.width = c.height = 512; const g = c.getContext("2d"); g.scale(2 / 3, 2 / 3); // dessin sur une grille de 768
   const box = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
   const disc = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); };

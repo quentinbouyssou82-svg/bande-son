@@ -2,6 +2,7 @@ import { Input, Output, Conversion, ALL_FORMATS, BlobSource, BufferTarget, Mp4Ou
 import { level, envAt } from "./level.js";
 import { tap, tick as notch, crackle } from "./sfx.js";
 import { portrait } from "./portrait.js";
+import { MODES, noise, scene } from "./ambience.js";
 const $ = (id) => document.getElementById(id), all = (s) => document.querySelectorAll(s);
 const els = [$("a"), $("b")], ICON = "/icon-512.png";
 const svg = (d, n) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
@@ -118,7 +119,7 @@ function sync() {
 // iOS : déclare une vraie lecture audio (écran verrouillé, bouton silencieux).
 try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
 // Image du bloc de lecture d'iOS : le lecteur, dans sa couleur, avec la pochette du son.
-const VERSION = 11, arts = new Map();
+const VERSION = 12, arts = new Map();
 let artState = "aucun son lancé", metaKey = "";
 async function hosted(k, blob) { // adresse https servie par le service worker : le format le mieux accepté par iOS
   const url = `/art/${encodeURIComponent(k)}.jpg`, c = await caches.open("bande-son-art");
@@ -132,10 +133,10 @@ async function art(id) {
   const t = byId(id), k = `${id}-${color}-${VERSION}`; if (!t || arts.has(k)) return;
   arts.set(k, null); if (arts.size > 6) arts.delete(arts.keys().next().value);
   try {
-    const blob = await portrait(t.img, COLORS[color]);
+    const blob = await portrait(t.img, tint(), texture());
     const url = await (navigator.serviceWorker?.controller ? hosted(k, blob) : Promise.reject()).catch(() => inline(blob));
     arts.set(k, url); artState = `image prête (${Math.round(blob.size / 1024)} Ko, ${url.startsWith("data") ? "intégrée" : "https"})`;
-  } catch (e) { arts.delete(k); artState = "échec : " + (e?.message || e?.type || e); }
+  } catch (e) { setTimeout(() => arts.delete(k), 60000); artState = "échec : " + (e?.message || e?.type || e); }
   if (id === cur) meta();
 }
 function meta() {
@@ -162,6 +163,7 @@ const enter = (id) => { if (lap && lap[0] === id && queue.indexOf(cur) === queue
    l'égalisation du volume (level.js) sont donc inscrits dans une copie WAV temporaire du son, et deux <audio> se chevauchent. */
 const FADE = 2.5, MAX = 300, RATE = 44100;
 let fx = localStorage.getItem("fx") !== "0"; // clics + craquement
+let amb = MODES[localStorage.getItem("amb")] ? localStorage.getItem("amb") : "", hum = localStorage.getItem("hum") !== "0"; // ambiance, bruit de fond
 const cache = new Map(); // id -> { p: promesse, r: résultat }
 async function bake(t) {
   const raw = { url: t.src, fade: 0 };
@@ -172,12 +174,13 @@ async function bake(t) {
     const len = buf.length, ch = Math.min(2, buf.numberOfChannels), fade = Math.min(FADE, buf.duration / 4), n = Math.floor(fade * RATE);
     const chs = Array.from({ length: ch }, (_, c) => buf.getChannelData(c)), { gain, env } = level(chs, RATE);
     const cr = fx ? crackle(RATE, Math.min(len, 2 * RATE)) : null;
+    const bg = hum ? noise(amb, RATE) : null, at = bg ? Math.floor(Math.random() * bg.length) : 0;
     const pcm = new Int16Array(len * ch);
     for (let c = 0; c < ch; c++) {
-      const d = chs[c];
+      const d = chs[c], from0 = bg ? at + c * (bg.length >> 1) : 0; // décalé entre gauche et droite pour l'espace
       for (let i = 0; i < len; i++) {
         const e = Math.min(i, len - 1 - i), g = e < n ? Math.sin((e / n) * Math.PI / 2) : 1;
-        pcm[i * ch + c] = Math.max(-1, Math.min(1, d[i] * gain * envAt(env, i))) * g * 32767;
+        pcm[i * ch + c] = Math.max(-1, Math.min(1, d[i] * gain * envAt(env, i) + (bg ? bg[(from0 + i) % bg.length] : 0))) * g * 32767;
         if (cr && i < cr.length) pcm[i * ch + c] = Math.max(-32767, Math.min(32767, pcm[i * ch + c] + cr[i] * 32767));
       }
     }
@@ -348,9 +351,10 @@ function sheet(title, build, note = "") {
   };
   $("shN").textContent = note; draw(); $("sheet").showModal();
 }
-const COLORS = { Noir: "#3b3c41", Gris: "#e4e7ec", Bleu: "#5f8cc4", Rouge: "#c04a42", Champagne: "#f0e2c8" };
+const COLORS = { Noir: "#3b3c41", Gris: "#e4e7ec", Bleu: "#5f8cc4", Rouge: "#c04a42", Champagne: "#f0e2c8", Noyer: "#7b4a2a" };
+const texture = () => (color === "Noyer" ? "/wood.webp" : "/plate.webp"), tint = () => (color === "Noyer" ? "#ffffff" : COLORS[color]);
 let color = COLORS[localStorage.getItem("color")] ? localStorage.getItem("color") : "Noir";
-const paint = () => $("full").style.setProperty("--body", COLORS[color]);
+const paint = () => { const f = $("full").style; f.setProperty("--body", tint()); f.setProperty("--dot", COLORS[color]); f.setProperty("--tex", `url(${texture()})`); };
 $("color").onclick = () => sheet("Réglages du lecteur", () => Object.entries(COLORS).map(([n, c]) => [n, () => { color = n; localStorage.setItem("color", n); paint(); meta(); }, n === color, c]).concat([
   ["Mode veille", () => { rest = !rest; localStorage.setItem("rest", rest ? "1" : "0"); idle(); return true; }, rest],
   ["Clics et craquement vinyle", () => { fx = !fx; localStorage.setItem("fx", fx ? "1" : "0"); if (fx) tap(); refresh(); return true; }, fx]]), `Version ${VERSION} · Écran verrouillé : ${artState}`);
@@ -359,6 +363,27 @@ function refresh() { // les sons suivants sont repréparés avec ou sans craquem
   if (!crossing) other().ready = null;
   for (const [id, c] of cache) if (id !== cur) { cache.delete(id); if (c.r?.tmp && !els.some((e) => e.src === c.r.url)) URL.revokeObjectURL(c.r.url); }
 }
+async function remix() { // refait le son en cours avec la nouvelle ambiance, sans perdre la position
+  refresh(); if (!cur) return;
+  const id = cur; cache.delete(id); const c = prep(id), res = await c.p;
+  if (id !== cur || cache.get(id) !== c || pending || crossing || a.src === res.url) return;
+  const e = a, t = e.currentTime, on = !e.paused, old = e.src;
+  e.addEventListener("loadedmetadata", () => { if (t > 0.2) e.currentTime = Math.min(t, e.duration - 0.1); }, { once: true });
+  e.src = res.url; if (on) e.play().catch(() => {}); else e.load();
+  if (old.startsWith("blob:") && old !== byId(id)?.src) URL.revokeObjectURL(old);
+}
+/* --- ambiance --- */
+const sky = scene($("sky"));
+function weather() {
+  const f = $("full").classList, on = f.contains("up") && document.visibilityState === "visible";
+  $("full").dataset.amb = amb; sky.set(amb, on, calm.matches, f.contains("zz"));
+}
+const lamp = (v) => $("full").style.setProperty("--dim", v); // 0 : allumée, 1 : éteinte
+$("mood").onclick = () => sheet("Ambiance", () => [
+  ...Object.entries(MODES).map(([k, n]) => [n, () => { if (k === amb) return; amb = k; localStorage.setItem("amb", k); lamp(0); if (session) count(); weather(); if (hum) remix(); }, k === amb]),
+  ["Bruit de fond", () => { hum = !hum; localStorage.setItem("hum", hum ? "1" : "0"); if (amb) remix(); return true; }, hum]]);
+addEventListener("resize", () => weather());
+
 $("jog").addEventListener("click", (e) => { if (fx && e.target.closest("button")) tap(); });
 
 /* --- session coupée : la musique s'arrête à la fin du son en cours, une fois le temps écoulé --- */
@@ -374,17 +399,19 @@ function count() {
   $("left").hidden = !session; $("sess").textContent = session ? "Session en cours" : "Session coupée";
   if (!session) return;
   $("left").textContent = over() ? "Dernier son" : time(remain());
+  if (amb === "lampe") lamp(Math.min(1, 1 - remain() / (session.min * 60)).toFixed(3));
   if (over() && (!playing() || a.duration - a.currentTime > 300)) finish(); // en pause, ou son très long
 }
 function stopSession() { clearInterval(session?.clock); session = null; count(); }
 function finish() {
   const { min } = session; stopSession(); pause();
   roll?.cancel(); $("mt").textContent = "Session terminée"; document.querySelector(".lcd .au").textContent = `${min} min coupé de tout`;
-  onDisc = null; idle(); // au prochain son, l'écran se remet à jour
+  onDisc = null; idle(); if (amb === "lampe") { $("full").classList.add("zz"); weather(); } // la lampe reste éteinte
+  // au prochain son, l'écran se remet à jour
 }
 function quit() {
   if (!confirm(over() ? "Quitter la session ?" : `Il reste ${Math.ceil(remain() / 60)} min. Quitter la session ?`)) return false;
-  stopSession(); idle(); return true;
+  stopSession(); lamp(0); idle(); return true;
 }
 $("sess").onclick = () => {
   if (session) return openPlayer();
@@ -405,11 +432,11 @@ async function awake() {
   try { const l = await navigator.wakeLock.request("screen"); if (listening() && (!lock || lock.released)) lock = l; else l.release(); } catch {}
 }
 function idle() { // appelé à chaque geste ou changement d'état
-  clearTimeout(timer); $("full").classList.remove("zz"); awake();
-  timer = setTimeout(() => { if (!held && !$("sheet").open && listening()) $("full").classList.add("zz"); else if (listening()) idle(); }, session ? 8000 : IDLE);
+  clearTimeout(timer); $("full").classList.remove("zz"); awake(); weather();
+  timer = setTimeout(() => { if (!held && !$("sheet").open && listening()) { $("full").classList.add("zz"); weather(); } else if (listening()) idle(); }, session ? 8000 : IDLE);
 }
 for (const k of ["pointerdown", "pointerup", "keydown"]) addEventListener(k, () => { if (!$("full").classList.contains("zz")) idle(); }, true);
-$("wake").onclick = idle; // le premier toucher réveille, sans rien déclencher d'autre
+$("wake").onclick = () => { if (!session) lamp(0); idle(); }; // le premier toucher réveille, sans rien déclencher d'autre
 document.addEventListener("visibilitychange", idle);
 const trackMenu = (t) => sheet(t.title, () => [
   ...lists.map((l) => [l.name, async () => { await toggleIn(l, t.id); return true; }, l.ids.includes(t.id)]),

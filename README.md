@@ -7,3 +7,4 @@ Playlist personnelle des sons de vidéos TikTok, installable sur iPhone et lisib
 - `api/tik.js` : fonction Vercel qui lit le lien TikTok (repli sur tikwm.com) et relaie le fichier.
 - `tools/metal.py` : génère les textures métal `public/*.webp`.
 - `src/level.js` : égalisation du volume ; `src/sfx.js` : clics et craquement ; `src/portrait.js` : image de l'écran verrouillé.
+- `src/ambience.js` : ambiances (effets visuels et bruit de fond).
