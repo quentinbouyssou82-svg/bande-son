@@ -118,16 +118,33 @@ function sync() {
 // iOS : déclare une vraie lecture audio (écran verrouillé, bouton silencieux).
 try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
 // Image du bloc de lecture d'iOS : le lecteur, dans sa couleur, avec la pochette du son.
-const arts = new Map();
-function art(id) {
-  const t = byId(id), k = id + color; if (!t || arts.has(k)) return;
-  arts.set(k, null); if (arts.size > 4) arts.delete(arts.keys().next().value);
-  portrait(t.img, COLORS[color]).then((u) => { if (arts.has(k)) arts.set(k, u); if (id === cur) meta(); }).catch(() => {});
+const VERSION = 10, arts = new Map();
+let artState = "aucun son lancé", metaKey = "";
+async function hosted(k, blob) { // adresse https servie par le service worker : le format le mieux accepté par iOS
+  const url = `/art/${encodeURIComponent(k)}.jpg`, c = await caches.open("bande-son-art");
+  await c.put(url, new Response(blob, { headers: { "Content-Type": "image/jpeg", "Content-Length": blob.size } }));
+  const old = await c.keys(); for (const q of old.slice(0, -8)) await c.delete(q);
+  await new Promise((ok, ko) => { const i = new Image(); i.onload = ok; i.onerror = ko; i.src = url; });
+  return location.origin + url;
+}
+const inline = (blob) => new Promise((ok, ko) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = ko; f.readAsDataURL(blob); });
+async function art(id) {
+  const t = byId(id), k = `${id}-${color}-${VERSION}`; if (!t || arts.has(k)) return;
+  arts.set(k, null); if (arts.size > 6) arts.delete(arts.keys().next().value);
+  try {
+    const blob = await portrait(t.img, COLORS[color]);
+    const url = await (navigator.serviceWorker?.controller ? hosted(k, blob) : Promise.reject()).catch(() => inline(blob));
+    arts.set(k, url); artState = `image prête (${Math.round(blob.size / 1024)} Ko, ${url.startsWith("data") ? "intégrée" : "https"})`;
+  } catch (e) { arts.delete(k); artState = "échec : " + (e?.message || e?.type || e); }
+  if (id === cur) meta();
 }
 function meta() {
   const t = byId(cur); if (!t || !("mediaSession" in navigator)) return;
-  art(cur); const u = arts.get(cur + color);
-  navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.author, album: listOf(from)?.name || "Bande-son", artwork: [u ? { src: u, sizes: "768x768", type: "image/jpeg" } : { src: t.art || t.img }] });
+  const k = `${cur}-${color}-${VERSION}`; if (!arts.has(k)) art(cur);
+  const u = arts.get(k), key = [k, u, from].join("|");
+  if (key === metaKey && navigator.mediaSession.metadata) return; // Safari recharge l'image à chaque affectation
+  metaKey = key;
+  navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.author, album: listOf(from)?.name || "Bande-son", artwork: [u ? { src: u, sizes: "512x512", type: "image/jpeg" } : { src: t.art || t.img }] });
 }
 function position() {
   try { if (a.duration > 0 && isFinite(a.duration)) navigator.mediaSession.setPositionState({ duration: a.duration, playbackRate: 1, position: Math.min(a.currentTime, a.duration) }); } catch {}
@@ -317,7 +334,7 @@ async function del(t) {
   tracks = tracks.filter((x) => x !== t); queue = queue.filter((x) => x !== t.id); lap = null; now(); render();
 }
 // Menu du bas : [libellé, action, coché ?]. Une action qui renvoie true garde le menu ouvert.
-function sheet(title, build) {
+function sheet(title, build, note = "") {
   const draw = () => {
     $("shT").textContent = title;
     $("shL").replaceChildren(...build().map(([text, fn, on, swatch]) => {
@@ -328,14 +345,14 @@ function sheet(title, build) {
       return b;
     }));
   };
-  draw(); $("sheet").showModal();
+  $("shN").textContent = note; draw(); $("sheet").showModal();
 }
 const COLORS = { Noir: "#3b3c41", Gris: "#e4e7ec", Bleu: "#5f8cc4", Rouge: "#c04a42", Champagne: "#f0e2c8" };
 let color = COLORS[localStorage.getItem("color")] ? localStorage.getItem("color") : "Noir";
 const paint = () => $("full").style.setProperty("--body", COLORS[color]);
 $("color").onclick = () => sheet("Réglages du lecteur", () => Object.entries(COLORS).map(([n, c]) => [n, () => { color = n; localStorage.setItem("color", n); paint(); meta(); }, n === color, c]).concat([
   ["Mode veille", () => { rest = !rest; localStorage.setItem("rest", rest ? "1" : "0"); idle(); return true; }, rest],
-  ["Clics et craquement vinyle", () => { fx = !fx; localStorage.setItem("fx", fx ? "1" : "0"); if (fx) tap(); refresh(); return true; }, fx]]));
+  ["Clics et craquement vinyle", () => { fx = !fx; localStorage.setItem("fx", fx ? "1" : "0"); if (fx) tap(); refresh(); return true; }, fx]]), `Version ${VERSION} · Écran verrouillé : ${artState}`);
 paint();
 function refresh() { // les sons suivants sont repréparés avec ou sans craquement
   if (!crossing) other().ready = null;
@@ -401,5 +418,5 @@ render(); label();
 if ("serviceWorker" in navigator) {
   const had = navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !playing() && !busy) location.reload(); });
-  navigator.serviceWorker.register("/sw.js");
+  navigator.serviceWorker.register("/sw.js").then((g) => document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") g.update().catch(() => {}); }));
 }

@@ -1,11 +1,12 @@
 // Dessine le lecteur (façade teintée, pochette, vinyle, bague) en image carrée.
-const load = async (src) => { const i = new Image(); i.src = src; await i.decode(); return i; };
+// onload plutôt que decode() : decode() peut rester en attente quand la page est masquée
+const load = (src) => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error("image illisible " + src.slice(0, 24))); i.src = src; });
 let metal = null;
 export async function portrait(cover, tint) {
   metal ||= Promise.all(["/plate.webp", "/ring.webp", "/knurl.webp", "/knob.webp"].map(load)).catch((e) => { metal = null; throw e; });
   const [[plate, ring, knurl, knob], img] = await Promise.all([metal, load(cover)]);
-  const c = document.createElement("canvas"); c.width = c.height = 768; const g = c.getContext("2d");
-  const box = (x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+  const c = document.createElement("canvas"); c.width = c.height = 512; const g = c.getContext("2d"); g.scale(2 / 3, 2 / 3); // dessin sur une grille de 768
+  const box = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
   const disc = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); };
   const square = (x, y, s) => { const m = Math.min(img.naturalWidth, img.naturalHeight); g.drawImage(img, (img.naturalWidth - m) / 2, (img.naturalHeight - m) / 2, m, m, x, y, s, s); };
   const bg = g.createRadialGradient(384, 300, 60, 384, 384, 560); bg.addColorStop(0, "#34322f"); bg.addColorStop(1, "#080707"); g.fillStyle = bg; g.fillRect(0, 0, 768, 768);
@@ -30,5 +31,5 @@ export async function portrait(cover, tint) {
   const k = R * 0.39; g.drawImage(knob, cx - k, cy - k, 2 * k, 2 * k);
   g.fillStyle = "#17130f"; const tri = (x, d) => { g.beginPath(); g.moveTo(x + 13 * d, cy); g.lineTo(x - 9 * d, cy - 13); g.lineTo(x - 9 * d, cy + 13); g.fill(); g.fillRect(x + (d > 0 ? 13 : -17), cy - 13, 4, 26); };
   tri(cx + R * 0.67, 1); tri(cx - R * 0.67, -1); g.fillStyle = "#d2430a"; g.fillRect(cx - 12, cy - 15, 8, 30); g.fillRect(cx + 4, cy - 15, 8, 30);
-  return c.toDataURL("image/jpeg", 0.88);
+  return new Promise((ok, ko) => c.toBlob((b) => (b ? ok(b) : ko(new Error("export impossible"))), "image/jpeg", 0.9));
 }
